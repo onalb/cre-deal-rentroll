@@ -1,8 +1,8 @@
 """Deterministic single-tool routing: known one-tool asks skip create_plan.
 
 The harness (this module), not the model, decides planlessness — that turn's
-tool menu simply has no create_plan, exactly like chips.py decides
-ask_prediction_agent. Stay planned only when a second *tool family* is
+tool menu simply has no create_plan. skill_router decides whether predict
+skills/tools are attached. Stay planned only when a second *tool family* is
 present, not because the ask lists several this-roll figures with "and":
 - this-roll figure lists (units, occupancy, vacant, MTM, in-place income) → query_units
 - income-only this-roll → compute_income

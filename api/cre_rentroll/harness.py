@@ -5,7 +5,7 @@ from typing import Any
 
 from cre_rentroll import reflect, turn_ctx, vault
 from cre_rentroll.agents import DEAL, Inventory, RateLimitedError, RATE_LIMIT_TEXT, is_rate_limited, run_agent
-from cre_rentroll.chips import allow_predict, filter_book_tools
+from cre_rentroll.skill_router import choose_skills, filter_tools_for_skills
 from cre_rentroll.settings import openai_api_key
 from cre_rentroll.eval_service import cited_locate_map_draft, format_eval_log, gate
 from cre_rentroll.ingest import ack_text, as_of_from_message, ingest_bytes
@@ -356,12 +356,43 @@ def run_task(
             ]
             gateway_specs = tuple(specs)
             names = tuple(str(spec["name"]) for spec in specs)
-            names = filter_book_tools(names, shown_user, username=username)
             if "score_gcr" not in names:
                 names = (*names, "score_gcr")
         else:
             # No gateway configured: there is no local tool menu.
             names = ()
+        # Skill hop: short catalog blurbs → which SKILL.md bodies to attach.
+        try:
+            skills = choose_skills(
+                shown_user,
+                messages,
+                awaiting_predict_followup=predict_followup,
+            )
+        except Exception as exc:
+            if is_rate_limited(exc):
+                emit_stop_and_summary(
+                    "OpenAI rate limited (429)",
+                    traces=traces,
+                    retry_n=turn_ctx.retry_count(),
+                    token_text=shown_user,
+                    started=turn_ctx.run_started(),
+                )
+                outcome = ChatOutcome(
+                    kind="error",
+                    text=RATE_LIMIT_TEXT,
+                    stop_reason="openai_rate_limited",
+                )
+                _persist(username, messages, shown_user, outcome, run_id, traces)
+                return outcome
+            from cre_rentroll.skill_router import FALLBACK_SKILLS
+
+            skills = FALLBACK_SKILLS
+        emit(
+            "llm",
+            f"skill hop → {', '.join(skills) if skills else '(none)'} (LLM)",
+            llm=True,
+        )
+        names = filter_tools_for_skills(names, skills)
         single = single_tool_intent(
             shown_user, has_vault=has_vault, predict_followup=predict_followup
         )
@@ -370,13 +401,14 @@ def run_task(
             # tool. create_plan / update_plan_status leave the menu so the work
             # tool runs first, then score_gcr. update_plan stays on the menu as
             # the escape hatch if more work shows up mid-turn.
-            names = tuple(
-                n for n in names if n not in ("create_plan", "update_plan_status")
-            )
-            turn_ctx.set_planless(single)
-        skills = DEAL.skills
-        if allow_predict(shown_user, username=username):
-            skills = (*skills, "rr-predict")
+            # If planless picked predict but the skill hop left it off, drop planless.
+            if single == "ask_prediction_agent" and "ask_prediction_agent" not in names:
+                single = None
+            if single:
+                names = tuple(
+                    n for n in names if n not in ("create_plan", "update_plan_status")
+                )
+                turn_ctx.set_planless(single)
         inv = Inventory(DEAL.name, names, skills, specs=gateway_specs)
     else:
         # Prompt-only OOS was ignored by ReAct (always create_plan / web_search).
@@ -384,7 +416,7 @@ def run_task(
         inv = Inventory(DEAL.name, (), ())
     subgoals = decompose(message, [inv])
     turn_ctx.set_plan([inv.name], list(inv.skills))
-    predict_on = cre_ask and allow_predict(shown_user, username=username)
+    predict_on = cre_ask and "rr-predict" in inv.skills
     if not cre_ask:
         inventory_line = "no tools (non-CRE ask)"
     else:

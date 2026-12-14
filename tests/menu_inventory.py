@@ -5,7 +5,7 @@ instructions only when the inventory has names, which at runtime come
 from the gateway tools/list.
 """
 
-from cre_rentroll.agents import DEAL, Inventory
+from cre_rentroll.agents import BOOK_SKILLS, DEAL, Inventory
 
 WITH_TOOLS = Inventory(
     DEAL.name,
@@ -23,5 +23,5 @@ WITH_TOOLS = Inventory(
         "osm_geocode",
         "web_search",
     ),
-    DEAL.skills,
+    BOOK_SKILLS,
 )

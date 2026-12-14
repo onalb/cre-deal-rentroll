@@ -36,6 +36,7 @@ SKILLS = frozenset(
         "rent-roll-abstract",
         "citation-policy",
         "underwriting",
+        "rr-predict",
     }
 )
 _ALREADY_TYPED = r" \((?:skill|tool|MCP|LLM)\)"

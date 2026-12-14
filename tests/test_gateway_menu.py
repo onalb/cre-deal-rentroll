@@ -42,9 +42,9 @@ def _stub_turn(monkeypatch, draft: str, roll: CanonicalRentRoll | None = None) -
     return captured
 
 
-# cre_ping is not a model tool. The predict gate still drops
-# ask_prediction_agent when the ask is not forward-looking. score_gcr is
-# local and is added beside the gateway list. Other gateway names stay.
+# cre_ping is not a model tool. Without rr-predict in the skill hop,
+# ask_prediction_agent stays off the menu. score_gcr is local and is added
+# beside the gateway list. Other gateway names stay.
 _GATEWAY_LIST = [
     {"name": "cre_ping", "description": "ping", "input_schema": {"type": "object", "properties": {}}},
     {"name": "parse_rent_roll_file", "description": "parse", "input_schema": {"type": "object", "properties": {}}},

@@ -37,6 +37,14 @@ def _mock_scope_agent_token(monkeypatch):
         "cre_rentroll.scope._scope_agent_token",
         lambda message, history=None: "IN_SCOPE",
     )
+    # Skill hop defaults to the book trio (no rr-predict). Predict tests
+    # override _chooser_agent_token. No live OpenAI.
+    monkeypatch.setattr(
+        "cre_rentroll.skill_router._chooser_agent_token",
+        lambda message, history=None, awaiting_predict_followup=False: (
+            "rent-roll-abstract, citation-policy, underwriting"
+        ),
+    )
     import cre_rentroll.capabilities_client as client
 
     def routed(name, arguments, timeout=180.0):

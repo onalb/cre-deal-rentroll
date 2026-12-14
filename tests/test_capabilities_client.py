@@ -17,7 +17,7 @@ from cre_rentroll.capabilities_client import (
     deal_mcp_url,
     fetch_skills,
 )
-from cre_rentroll.chips import filter_book_tools
+from cre_rentroll.skill_router import filter_tools_for_skills
 from cre_rentroll.tools import ask_prediction_agent, create_plan, query_units
 from cre_rentroll.turn_ctx import reset_turn
 
@@ -29,7 +29,7 @@ def test_menu_keeps_deal_tool_names_when_unset(monkeypatch):
     monkeypatch.delenv("CAPABILITIES_GATEWAY_URL", raising=False)
     monkeypatch.delenv("MCP_URL", raising=False)
     monkeypatch.delenv("AGENTCORE_GATEWAY_URL", raising=False)
-    names = filter_book_tools(_SAMPLE, "how many units")
+    names = filter_tools_for_skills(_SAMPLE, ("rent-roll-abstract",))
     assert "ask_prediction_agent" not in names
     assert "create_plan" in names
     assert "query_units" in names
@@ -39,9 +39,10 @@ def test_menu_keeps_deal_tool_names_when_unset(monkeypatch):
 
 def test_menu_keeps_the_same_names_when_gateway_is_set(monkeypatch):
     monkeypatch.setenv("MCP_URL", "https://example.test/mcp")
-    names = filter_book_tools(_SAMPLE, "how many units")
+    names = filter_tools_for_skills(_SAMPLE, ("rent-roll-abstract", "rr-predict"))
     assert "create_plan" in names
     assert "score_gcr" in names
+    assert "ask_prediction_agent" in names
     assert deal_mcp_url() == "https://example.test/mcp"
     assert apply_gateway_menu(_SAMPLE) == _SAMPLE
 

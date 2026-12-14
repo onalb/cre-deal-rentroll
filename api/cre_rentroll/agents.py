@@ -48,6 +48,8 @@ def is_rate_limited(exc: BaseException) -> bool:
 
 InventoryName = str
 
+# Catalog names live in skill_router.SKILL_CATALOG. Inventory.skills is filled
+# per turn by the skill chooser hop — not a fixed book trio.
 BOOK_SKILLS = ("rent-roll-abstract", "citation-policy", "underwriting")
 
 
@@ -60,7 +62,7 @@ class Inventory:
     specs: tuple[dict[str, Any], ...] = ()
 
 
-DEAL = Inventory("DealRentroll", (), BOOK_SKILLS)
+DEAL = Inventory("DealRentroll", (), ())
 INVENTORIES = {"DealRentroll": DEAL}
 
 
