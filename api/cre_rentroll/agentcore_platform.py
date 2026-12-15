@@ -178,7 +178,13 @@ def _safe(box: str, fn, *args: Any, **kwargs: Any) -> Any:
 def note_runtime() -> None:
     if not enabled():
         return
-    _emit_box("runtime", "ok", "POST /invocations on AgentCore Runtime")
+    from cre_rentroll.run_events import versions_log_line
+
+    _emit_box(
+        "runtime",
+        "ok",
+        f"POST /invocations on AgentCore Runtime ({versions_log_line()})",
+    )
 
 
 def note_harness_react() -> None:

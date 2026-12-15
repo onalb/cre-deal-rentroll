@@ -22,7 +22,7 @@ from cre_rentroll.present import (
     user_visible,
 )
 from cre_rentroll.scope import NEED_FILE_TEXT, classify_scope
-from cre_rentroll.run_events import emit, emit_stop_and_summary
+from cre_rentroll.run_events import emit, emit_stop_and_summary, emit_versions
 
 
 def inventory_for(_message: str) -> list[Inventory]:
@@ -276,6 +276,7 @@ def run_task(
     traces = turn_ctx.reset_turn(username, keep_run=skip_scope)
     turn_ctx.set_run_id(run_id)
     turn_ctx.set_ack_prefix(ack_prefix)
+    emit_versions()
     asked = as_of_from_message(shown_user)
     turn_ctx.set_asked_as_of(asked)
     turn_ctx.set_eval_query(shown_user)

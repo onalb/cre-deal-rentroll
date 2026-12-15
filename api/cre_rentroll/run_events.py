@@ -178,6 +178,27 @@ def measure_tokens(text: str) -> int:
     return max(0, (len(text or "") + 3) // 4)
 
 
+def build_versions() -> dict[str, str]:
+    """Deal app version and capabilities-gateway /health version (n/a if unread)."""
+    from cre_rentroll import __version__
+    from cre_rentroll.capabilities_client import gateway_version
+
+    gw = gateway_version() or "n/a"
+    return {"deal": str(__version__), "gateway": gw}
+
+
+def versions_log_line(versions: dict[str, str] | None = None) -> str:
+    bits = versions or build_versions()
+    return f"deal {bits.get('deal') or 'n/a'} · gateway {bits.get('gateway') or 'n/a'}"
+
+
+def emit_versions() -> dict[str, str]:
+    """Operator line at the start of a turn so logs show which build answered."""
+    versions = build_versions()
+    emit("version", versions_log_line(versions), **versions)
+    return versions
+
+
 def emit_stop_and_summary(
     reason: str,
     *,
@@ -205,10 +226,12 @@ def emit_stop_and_summary(
     llm_bit, llm_n = llm_summary_bit()
     turn_n = react_turn()
     turn_bit = f"turn {turn_n}/{REACT_TURN_LIMIT}"
+    versions = build_versions()
     line = (
         f"{llm_bit} · {turn_bit} · {mcp_bit} · {skill_bit} · "
         f"{retry_n} retr{'ies' if retry_n != 1 else 'y'} · "
-        f"{tok_bit} · {elapsed:.1f}s · confidence {conf}"
+        f"{tok_bit} · {elapsed:.1f}s · confidence {conf} · "
+        f"{versions_log_line(versions)}"
     )
     emit(
         "summary",
@@ -222,6 +245,8 @@ def emit_stop_and_summary(
         tokens_out=tok_out,
         elapsed_s=round(elapsed, 2),
         confidence=conf,
+        deal_version=versions.get("deal"),
+        gateway_version=versions.get("gateway"),
     )
 
 

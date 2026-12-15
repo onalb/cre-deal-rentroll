@@ -316,7 +316,10 @@ def test_repeat_tool_call_is_logged_as_followup():
     assert "follow-up" not in tools[2]
 
 
-def test_stop_summary_counts_mcp_skills_retries():
+def test_stop_summary_counts_mcp_skills_retries(monkeypatch):
+    monkeypatch.setattr(
+        "cre_rentroll.capabilities_client.gateway_version", lambda: "9.9.9"
+    )
     seen = []
     token = bind(seen.append)
     reset_turn("tester")
@@ -349,6 +352,28 @@ def test_stop_summary_counts_mcp_skills_retries():
     assert "in 0 tok · out 0 tok" in msg
     assert "~" not in msg.split("confidence")[0]
     assert "confidence" in msg
+    assert "deal " in msg
+    assert "gateway 9.9.9" in msg
+    assert seen[-1]["data"].get("gateway_version") == "9.9.9"
+
+
+def test_emit_versions_logs_deal_and_gateway(monkeypatch):
+    from cre_rentroll import __version__
+    from cre_rentroll.run_events import emit_versions
+
+    monkeypatch.setattr(
+        "cre_rentroll.capabilities_client.gateway_version", lambda: "1.2.3"
+    )
+    seen = []
+    token = bind(seen.append)
+    try:
+        out = emit_versions()
+    finally:
+        reset(token)
+    assert out == {"deal": __version__, "gateway": "1.2.3"}
+    assert seen[0]["step"] == "version"
+    assert f"deal {__version__}" in seen[0]["message"]
+    assert "gateway 1.2.3" in seen[0]["message"]
 
 
 def test_stop_summary_splits_openai_input_output_tokens():
