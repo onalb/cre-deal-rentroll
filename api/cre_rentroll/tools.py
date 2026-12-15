@@ -353,6 +353,18 @@ def _work_tools_ran_ok() -> set[str]:
     return names
 
 
+def _work_tools_ran_error() -> set[str]:
+    names: set[str] = set()
+    for row in turn_ctx.traces() or []:
+        name = str(row.get("name") or "")
+        if name not in WORK_TOOL_NAMES:
+            continue
+        result = row.get("result")
+        if isinstance(result, dict) and result.get("ok") is False:
+            names.add(name)
+    return names
+
+
 def _consecutive_status_without_work() -> bool:
     for row in reversed(turn_ctx.traces() or []):
         name = str(row.get("name") or "")
@@ -587,11 +599,25 @@ def _dispatch_plan(name: str, model_args: dict[str, Any]) -> str:
         turn_ctx.record(name, recorded, err)
         return json.dumps(err)
     last_tool, last_status = _last_work_observation()
+    if name == "update_plan_status" and not last_tool:
+        rows = turn_ctx.checklist()
+        hint = _next_status_hint(rows)
+        err = {
+            "ok": False,
+            "rejected": True,
+            "reason": "work_tool_first",
+            "checklist": rows,
+            "text": f"No work tool has run yet. {hint}",
+            "hint": hint,
+        }
+        turn_ctx.record(name, recorded, err)
+        return json.dumps(err)
     remote = dict(recorded)
     remote["checklist"] = turn_ctx.checklist()
     remote["last_work_tool"] = last_tool
     remote["last_work_status"] = last_status
     remote["ran_ok"] = sorted(_work_tools_ran_ok())
+    remote["ran_error"] = sorted(_work_tools_ran_error())
     remote["status_since_work"] = _consecutive_status_without_work()
     try:
         body = json.loads(call_deal_tool(name, remote))
@@ -734,9 +760,12 @@ def update_plan_status(tasks: str) -> str:
     WHEN TO USE: Immediately after a real vault/search/geocode tool (or after
     a reflection that changed statuses). Send the SAME items with that step
     [completed] (or [incomplete] if the tool could not answer) and the next
-    [in_progress]. Status-only is the main job.
+    [in_progress]. Status-only is the main job. Terminal tags must match tool
+    outcomes this turn: [completed] only after that tool succeeded; tool
+    error/empty → [incomplete]; never mark a tool [incomplete] before it runs.
 
-    WHEN NOT: Do not call update_plan_status twice in a row unless the next pending
+    WHEN NOT: Do not call before any work tool has returned. Do not call
+    update_plan_status twice in a row unless the next pending
     work tool already ran this run — then you may mark it [completed] or
     [incomplete]. After this tool returns, if any item is [pending] or
     [in_progress] and that tool has not run yet, the NEXT action MUST be that
@@ -757,6 +786,7 @@ def update_plan_status(tasks: str) -> str:
     but without an answer — missing data, empty/error tool result, or a
     field the tools cannot provide. Do not retry that item.
     How: Matches by item text and applies status. Extra unmatched lines are ignored.
+    Evidence from this turn's tool traces overrides illegal terminal tags.
     """
     return _dispatch_plan("update_plan_status", {"tasks": tasks})
 

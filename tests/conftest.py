@@ -7,6 +7,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 _GATEWAY_ROOT = Path(r"C:\Users\burak\capabilities-gateway")
+if not _GATEWAY_ROOT.is_dir():
+    _GATEWAY_ROOT = Path(__file__).resolve().parents[2] / "capabilities-gateway"
 _GATEWAY_SKILLS = _GATEWAY_ROOT / "skills"
 if _GATEWAY_ROOT.is_dir() and str(_GATEWAY_ROOT) not in sys.path:
     sys.path.insert(0, str(_GATEWAY_ROOT))

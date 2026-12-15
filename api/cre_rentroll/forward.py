@@ -65,6 +65,7 @@ HIDDEN = frozenset(
         "last_work_tool",
         "last_work_status",
         "ran_ok",
+        "ran_error",
         "status_since_work",
         "confirm",
         "content_base64",
@@ -131,6 +132,7 @@ def narrow_plan_tool_spec(spec: dict[str, Any]) -> dict[str, Any]:
         "last_work_tool",
         "last_work_status",
         "ran_ok",
+        "ran_error",
         "status_since_work",
         "route",
     ):
@@ -142,6 +144,7 @@ def narrow_plan_tool_spec(spec: dict[str, Any]) -> dict[str, Any]:
         "last_work_tool",
         "last_work_status",
         "ran_ok",
+        "ran_error",
         "status_since_work",
         "route",
     }
@@ -167,6 +170,7 @@ def _work_state(specs: list[dict[str, Any]], calling: str) -> dict[str, Any]:
     last_tool = ""
     last_status = ""
     ran_ok: list[str] = []
+    ran_error: list[str] = []
     repeated = False
     for row in turn_ctx.traces() or []:
         name = str(row.get("name") or "")
@@ -181,12 +185,16 @@ def _work_state(specs: list[dict[str, Any]], calling: str) -> dict[str, Any]:
         ok = not (isinstance(result, dict) and result.get("ok") is False)
         last_status = "ok" if ok else "error"
         repeated = False
-        if ok and name not in ran_ok:
-            ran_ok.append(name)
+        if ok:
+            if name not in ran_ok:
+                ran_ok.append(name)
+        elif name not in ran_error:
+            ran_error.append(name)
     return {
         "last_work_tool": last_tool,
         "last_work_status": last_status if last_tool else "",
         "ran_ok": ran_ok,
+        "ran_error": ran_error,
         "status_since_work": repeated,
     }
 
@@ -235,6 +243,8 @@ def stamp_arguments(
             clean["last_work_status"] = state.get("last_work_status") or ""
         if "ran_ok" in props:
             clean["ran_ok"] = list(state.get("ran_ok") or [])
+        if "ran_error" in props:
+            clean["ran_error"] = list(state.get("ran_error") or [])
         if "status_since_work" in props:
             clean["status_since_work"] = bool(state.get("status_since_work"))
     return clean

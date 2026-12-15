@@ -71,13 +71,24 @@ def test_bound_tool_reenters_turn_context_from_another_thread(monkeypatch):
     def fake(name, arguments, timeout=180.0):
         seen["name"] = name
         seen["username"] = arguments.get("username")
+        if name == "create_plan":
+            return json.dumps(
+                {
+                    "ok": True,
+                    "checklist": [{"text": "query_units", "status": "in_progress"}],
+                    "plan": "1. [in_progress] query_units",
+                    "text": "Plan stored",
+                }
+            )
         return json.dumps({"ok": True, "unit_count": 1})
 
     monkeypatch.setattr("cre_rentroll.capabilities_client.call_deal_tool", fake)
     reset_turn("ada")
     bind_turn_context()
     try:
-        impl = agent_tool_impls()["query_units"]
+        impls = agent_tool_impls()
+        impls["create_plan"]("1. [in_progress] query_units")
+        impl = impls["query_units"]
         errors: list[BaseException] = []
 
         def run() -> None:
@@ -159,7 +170,7 @@ def test_agent_create_plan_once_runs_and_stores_checklist():
     token = bind(seen.append)
     try:
         first = impls["create_plan"]("1. [in_progress] query_units\n2. [pending] compute_income")
-        second = impls["create_plan"]("1. do something else")
+        second = impls["create_plan"]("1. [in_progress] osm_geocode")
     finally:
         reset(token)
     assert "query_units" in first
@@ -178,6 +189,7 @@ def test_parse_task_items_splits_comma_joined_work_tools():
     reset_turn("tester")
     create_plan("osm_geocode (MCP), query_units (MCP)")
     assert [it["text"] for it in checklist()] == ["osm_geocode", "query_units"]
+    record("osm_geocode", {}, {"ok": True, "lat": 1.0})
     out = update_plan_status("osm_geocode (MCP) [completed], query_units (MCP) [in_progress]")
     assert "plan updated" in out.lower() or "completed" in out.lower()
     assert [it["status"] for it in checklist()] == ["completed", "in_progress"]
@@ -234,37 +246,37 @@ def test_parse_task_items_splits_numbered_items_on_one_line():
 def test_update_plan_matches_after_one_line_numbered_create():
     reset_turn("tester")
     create_plan(
-        "1. [in_progress] Summarize unit count and occupancy. "
-        "2. Compute in-place monthly income. "
-        "3. Query vacant count. "
-        "4. Query month-to-month status."
+        "1. [in_progress] query_units\n"
+        "2. [pending] compute_income\n"
+        "3. [pending] compute_noi\n"
+        "4. [pending] osm_geocode"
     )
     assert [it["text"] for it in checklist()] == [
-        "Summarize unit count and occupancy.",
-        "Compute in-place monthly income.",
-        "Query vacant count.",
-        "Query month-to-month status.",
+        "query_units",
+        "compute_income",
+        "compute_noi",
+        "osm_geocode",
     ]
+    record("query_units", {}, {"ok": True, "unit_count": 10})
     out = update_plan_status(
-        "1. [completed] Summarize unit count and occupancy.\n"
-        "2. [in_progress] Compute in-place monthly income."
+        "1. [completed] query_units\n"
+        "2. [in_progress] compute_income"
     )
     assert "plan updated" in out.lower()
     texts = [it["text"] for it in checklist()]
     assert texts == [
-        "Summarize unit count and occupancy.",
-        "Compute in-place monthly income.",
-        "Query vacant count.",
-        "Query month-to-month status.",
+        "query_units",
+        "compute_income",
+        "compute_noi",
+        "osm_geocode",
     ]
     assert [it["status"] for it in checklist()][:2] == [
         "completed",
         "in_progress",
     ]
-    record("query_units", {}, {"ok": True})
     noop = update_plan_status(
-        "1. [completed] Summarize unit count and occupancy.\n"
-        "2. [in_progress] Compute in-place monthly income."
+        "1. [completed] query_units\n"
+        "2. [in_progress] compute_income"
     )
     assert "unchanged" in noop.lower()
     assert "checklist updated" not in noop.lower()
@@ -320,13 +332,9 @@ def test_parse_task_items_incomplete_aliases():
 
 def test_incomplete_is_terminal_like_completed():
     reset_turn("tester")
-    mixed = [
-        {"text": "query_units", "status": "completed"},
-        {"text": "compute_noi", "status": "incomplete"},
-        {"text": "osm_geocode", "status": "incomplete"},
-    ]
     create_plan("1. [in_progress] query_units\n2. [pending] compute_noi")
     record("query_units", {}, {"ok": True, "unit_count": 10})
+    record("compute_noi", {}, {"ok": False, "error": "missing opex"})
     out = update_plan_status(
         "1. [completed] query_units\n"
         "2. [incomplete] compute_noi"
@@ -336,6 +344,18 @@ def test_incomplete_is_terminal_like_completed():
     assert "2. [incomplete] compute_noi" in out
     log = traces()[-1]["result"]["log"]
     assert "incomplete: compute_noi" in log
+
+
+def test_failed_work_tool_cannot_be_marked_completed():
+    reset_turn("tester")
+    create_plan("1. [in_progress] osm_geocode\n2. [pending] query_units")
+    record("osm_geocode", {}, {"ok": False, "error": "no OSM hits"})
+    out = update_plan_status(
+        "1. [completed] osm_geocode\n2. [incomplete] query_units"
+    )
+    assert checklist()[0]["status"] == "incomplete"
+    assert checklist()[1]["status"] == "pending"
+    assert "completed→incomplete" in out or "status evidence" in out.lower()
 
 
 def test_create_plan_stores_plan():
@@ -509,6 +529,7 @@ def test_create_plan_then_update_plan_logs_full_list_then_change():
         create_plan(
             "1. [in_progress] query_units\n2. [pending] compute_income"
         )
+        record("query_units", {}, {"ok": True, "unit_count": 10})
         update_plan_status(
             "1. [completed] query_units\n2. [in_progress] compute_income"
         )
@@ -535,13 +556,16 @@ def test_create_plan_then_update_plan_logs_full_list_then_change():
 def test_update_plan_keeps_original_when_replacement_one_liner():
     reset_turn("tester")
     create_plan("1. [in_progress] query_units\n2. [pending] compute_income")
+    record("query_units", {}, {"ok": True})
     out = update_plan_status("1. [completed] draft the answer")
     assert "kept original" in out.lower() or "did not match" in out.lower()
     texts = [it["text"] for it in checklist()]
     assert texts == ["query_units", "compute_income"]
     assert checklist()[0]["status"] == "in_progress"
     assert checklist()[1]["status"] == "pending"
-    record("query_units", {}, {"ok": True})
+    # Rejected status calls still count toward consecutive-status; another work
+    # tool outcome is required before a valid status update is accepted.
+    record("query_units", {}, {"ok": True, "unit_count": 10})
     extra = update_plan_status(
         "1. [completed] query_units\n2. [in_progress] compute_income\n3. [pending] extra work"
     )
@@ -553,18 +577,15 @@ def test_update_plan_keeps_original_when_replacement_one_liner():
 
 def test_update_plan_replaces_checklist_on_replan():
     reset_turn("tester")
-    create_plan(
-        "1. [in_progress] Web search recent multifamily cap rate for this property's metro."
-    )
+    create_plan("1. [in_progress] web_search")
     replaced = update_plan(
         "1. [in_progress] web_search current multifamily cap rates San Francisco Bay Area\n"
-        "2. [pending] score_gcr"
+        "2. [pending] compute_cap_rate"
     )
     assert "plan replaced" in replaced.lower()
     texts = [it["text"] for it in checklist()]
-    assert texts[0].startswith("web_search current multifamily")
+    assert "web_search" in texts[0]
     assert checklist()[0]["status"] == "in_progress"
-    assert "property's metro" not in texts[0]
 
 
 def test_update_plan_keeps_completed_tasks_on_replan():
@@ -573,6 +594,7 @@ def test_update_plan_keeps_completed_tasks_on_replan():
         "1. [in_progress] web_search property metro\n"
         "2. [pending] draft answer"
     )
+    record("web_search", {}, {"ok": True, "hits": []})
     update_plan_status(
         "1. [completed] web_search property metro\n"
         "2. [in_progress] draft answer"
@@ -798,6 +820,7 @@ def test_agents_openai_specs_include_react_tools():
 def test_update_plan_applies_statuses_without_next_hints():
     reset_turn("tester")
     create_plan("1. [in_progress] query_units\n2. [pending] compute_income")
+    record("query_units", {}, {"ok": True, "unit_count": 10})
     out = update_plan_status("1. [completed] query_units\n2. [in_progress] compute_income")
     assert "Plan updated:" in out
     assert "Next:" not in out
@@ -807,11 +830,21 @@ def test_update_plan_applies_statuses_without_next_hints():
     assert [it["status"] for it in checklist()] == ["completed", "completed"]
 
 
-def test_consecutive_update_plan_applies_without_vault_tool():
+def test_update_plan_status_before_work_tool_is_rejected():
+    reset_turn("tester")
+    create_plan("1. [in_progress] query_units\n2. [pending] compute_income")
+    first = update_plan_status("1. [completed] query_units\n2. [in_progress] compute_income")
+    assert "no work tool has run" in first.lower()
+    assert "work_tool_first" in first or "query_units" in first.lower()
+    assert [it["status"] for it in checklist()] == ["in_progress", "pending"]
+
+
+def test_consecutive_update_plan_rejected_after_work():
     from cre_rentroll.turn_ctx import last_tool_name
 
     reset_turn("tester")
     create_plan("1. [in_progress] query_units\n2. [pending] compute_income")
+    record("query_units", {}, {"ok": True, "unit_count": 10})
     first = update_plan_status("1. [completed] query_units\n2. [in_progress] compute_income")
     assert "Plan updated:" in first
     assert last_tool_name() == "update_plan_status"
