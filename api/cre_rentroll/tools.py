@@ -626,6 +626,10 @@ def _dispatch_plan(name: str, model_args: dict[str, Any]) -> str:
 def create_plan(tasks: str) -> str:
     """Create this turn's ReAct checklist once. Intelligence is in the args.
 
+    REQUIRED ARG: `tasks` — a numbered list of work tool names only, e.g.
+    "1. [in_progress] osm_geocode\\n2. [pending] query_units\\n3. [pending] compute_cap_rate".
+    Never pass property_name, ask_price, occupancy, unit_count, or as_of here.
+
     WHEN TO USE: FIRST action on every in-scope CRE ask (abstract / geo / underwrite
     / web_search news / CRE definitions). Call ONCE. One numbered line per needed
     work tool — not per comma in the user sentence. A one-item checklist is fine
@@ -674,6 +678,17 @@ def create_plan(tasks: str) -> str:
     What: `tasks` is a numbered checklist (string, JSON list, or items with status).
     How: Stores the list and emits the initial plan.     A second call is rejected.
     """
+    from cre_rentroll.forward import CREATE_PLAN_TASKS_HINT, tasks_name_work_tools
+
+    if not tasks_name_work_tools(tasks):
+        err = {
+            "ok": False,
+            "rejected": True,
+            "error": CREATE_PLAN_TASKS_HINT,
+            "reason": "empty_or_invalid_tasks",
+        }
+        turn_ctx.record("create_plan", {"tasks": tasks}, err)
+        return json.dumps(err)
     return _dispatch_plan("create_plan", {"tasks": tasks})
 
 
@@ -1140,13 +1155,16 @@ def ask_prediction_agent(horizon_months: int = 12, question: str = "") -> str:
 
 
 def _planless_guard(name: str, fn: Any) -> Any:
-    """Planless turns run one routed work tool. A different work tool is
-    rejected until update_plan seeds a checklist — same reject-then-hint
-    shape as the consecutive update_plan_status guard. Same-tool repeats
-    stay allowed (e.g. a filtered query_units after an unfiltered one)."""
+    """Guard work tools for planless and planned turns.
+
+    Planless: only the routed work tool until update_plan seeds a checklist.
+    Planned: create_plan must produce a checklist before any work tool runs.
+    """
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> str:
+        from cre_rentroll.forward import CREATE_PLAN_TASKS_HINT
+
         routed = turn_ctx.planless()
         if (
             routed
@@ -1161,6 +1179,22 @@ def _planless_guard(name: str, fn: Any) -> Any:
                     f"Planless turn — this ask was routed to {routed} only. "
                     f"{name} is extra work: call update_plan with the NEW "
                     "numbered remaining list first, then this tool."
+                ),
+            }
+            turn_ctx.record(name, dict(kwargs), err)
+            return json.dumps(err)
+        if (
+            not routed
+            and name in WORK_TOOL_NAMES
+            and not turn_ctx.checklist()
+        ):
+            err = {
+                "ok": False,
+                "rejected": True,
+                "error": (
+                    f"No checklist yet — call create_plan first with `tasks` as a "
+                    f"numbered list of work tools, then {name}. "
+                    + CREATE_PLAN_TASKS_HINT
                 ),
             }
             turn_ctx.record(name, dict(kwargs), err)

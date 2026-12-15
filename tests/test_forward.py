@@ -124,6 +124,32 @@ def test_deal_call_stores_the_returned_checklist(monkeypatch):
     assert turn_ctx.checklist() == [{"text": "query_units", "status": "pending"}]
 
 
+def test_deal_call_rejects_create_plan_without_work_tool_tasks():
+    turn_ctx.reset_turn("ada")
+    body = json.loads(
+        deal_call(
+            "create_plan",
+            {"property_name": "X", "ask_price": 12_000_000},
+            [_plan()],
+        )
+    )
+    assert body["rejected"] is True
+    assert "tasks" in body["error"]
+    assert turn_ctx.checklist() == []
+
+
+def test_deal_call_blocks_work_tool_before_checklist(monkeypatch):
+    turn_ctx.reset_turn("ada")
+
+    def boom(*_a, **_k):
+        raise AssertionError("must not reach the gateway before create_plan")
+
+    monkeypatch.setattr("cre_rentroll.capabilities_client.call_deal_tool", boom)
+    body = json.loads(deal_call("query_units", {}, [_units()]))
+    assert body["rejected"] is True
+    assert "create_plan" in body["error"]
+
+
 def test_agentcore_deal_call_reads_the_page_roll(monkeypatch):
     from cre_rentroll.run_events import bind, reset
     from cre_rentroll.schemas import CanonicalRentRoll, UnitRow
@@ -139,6 +165,7 @@ def test_agentcore_deal_call_reads_the_page_roll(monkeypatch):
     monkeypatch.setattr("cre_rentroll.capabilities_client.call_deal_tool", boom)
     turn_ctx.reset_turn("ada")
     turn_ctx.set_chat_session("visit-bay")
+    turn_ctx.set_checklist([{"text": "query_units", "status": "in_progress"}])
     save_roll(
         "ada",
         CanonicalRentRoll(
@@ -183,6 +210,7 @@ def test_prediction_question_uses_the_file_building_name(monkeypatch):
     monkeypatch.setenv("MCP_URL", "https://example.test/mcp")
     turn_ctx.reset_turn("ada")
     turn_ctx.set_chat_session("visit-bay")
+    turn_ctx.set_planless("ask_prediction_agent")
     save_roll(
         "ada",
         CanonicalRentRoll(

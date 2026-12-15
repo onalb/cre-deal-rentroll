@@ -119,11 +119,17 @@ def test_guard_allows_routed_tool_and_unblocks_after_seed():
     assert err.get("rejected") is not True
 
 
-def test_guard_inactive_when_not_planless():
+def test_guard_blocks_work_tools_until_create_plan_on_planned_turn():
     turn_ctx.reset_turn("ada")
+    blocked = json.loads(TOOL_IMPLS["web_search"](query="cap rates"))
+    assert blocked["ok"] is False
+    assert blocked["rejected"] is True
+    assert "create_plan" in blocked["error"]
+    turn_ctx.set_checklist([{"text": "web_search", "status": "in_progress"}])
     with pytest.raises(RuntimeError) as exc:
         TOOL_IMPLS["web_search"](query="cap rates")
     assert "Planless" not in str(exc.value)
+    assert "No checklist yet" not in str(exc.value)
 
 
 def test_harness_menu_drops_plan_tools_on_planless_turns():

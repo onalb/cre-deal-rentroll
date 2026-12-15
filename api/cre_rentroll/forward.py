@@ -294,6 +294,52 @@ def _model_text(body: Any) -> str:
 
 
 _VAULT_MATH = frozenset({"query_units", "compute_income", "compute_noi", "compute_cap_rate"})
+_WORK_TOOLS = frozenset(
+    {
+        "query_units",
+        "compute_income",
+        "compute_noi",
+        "compute_cap_rate",
+        "osm_geocode",
+        "web_search",
+        "publish_memo",
+        "ask_prediction_agent",
+    }
+)
+_PLAN_TOOLS = frozenset(
+    {"create_plan", "update_plan", "update_plan_status", "reflection"}
+)
+
+CREATE_PLAN_TASKS_HINT = (
+    "create_plan requires `tasks` as a numbered list of work tools, for example:\n"
+    "1. [in_progress] osm_geocode\n"
+    "2. [pending] query_units\n"
+    "3. [pending] compute_cap_rate\n"
+    "Do not pass property_name, ask_price, occupancy, or other vault fields here."
+)
+
+
+def tasks_name_work_tools(tasks: Any) -> bool:
+    """True when tasks text/list mentions at least one deal work tool."""
+    if tasks is None:
+        return False
+    if isinstance(tasks, (list, tuple)):
+        blob = " ".join(
+            str(
+                row.get("text")
+                if isinstance(row, dict)
+                else row
+            )
+            for row in tasks
+        )
+    elif isinstance(tasks, dict):
+        blob = json.dumps(tasks)
+    else:
+        blob = str(tasks)
+    lower = blob.lower()
+    if not lower.strip():
+        return False
+    return any(name in lower for name in _WORK_TOOLS)
 
 
 def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]) -> str:
@@ -308,6 +354,11 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
 
     spec = next((item for item in specs if item.get("name") == name), {"name": name})
     routed = turn_ctx.planless()
+    is_work = name in _WORK_TOOLS or (
+        name not in _PLAN_TOOLS
+        and name != "score_gcr"
+        and not has_argument(spec, "checklist")
+    )
     if (
         routed
         and name != routed
@@ -323,6 +374,33 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
                 f"{name} is extra work: call update_plan with the NEW "
                 "numbered remaining list first, then this tool."
             ),
+        }
+        turn_ctx.record(name, dict(model_args), err)
+        return json.dumps(err)
+    # Planned turn: create_plan must land a real checklist before any work tool.
+    if (
+        not routed
+        and is_work
+        and name != "score_gcr"
+        and not turn_ctx.checklist()
+    ):
+        err = {
+            "ok": False,
+            "rejected": True,
+            "error": (
+                f"No checklist yet — call create_plan first with `tasks` as a "
+                f"numbered list of work tools, then {name}. "
+                + CREATE_PLAN_TASKS_HINT
+            ),
+        }
+        turn_ctx.record(name, dict(model_args), err)
+        return json.dumps(err)
+    if name == "create_plan" and not tasks_name_work_tools(model_args.get("tasks")):
+        err = {
+            "ok": False,
+            "rejected": True,
+            "error": CREATE_PLAN_TASKS_HINT,
+            "reason": "empty_or_invalid_tasks",
         }
         turn_ctx.record(name, dict(model_args), err)
         return json.dumps(err)
