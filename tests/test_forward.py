@@ -132,15 +132,13 @@ def test_deal_call_stores_the_returned_checklist(monkeypatch):
 
 def test_deal_call_rejects_create_plan_without_work_tool_tasks():
     turn_ctx.reset_turn("ada")
-    body = json.loads(
-        deal_call(
-            "create_plan",
-            {"property_name": "X", "ask_price": 12_000_000},
-            [_plan()],
-        )
+    text = deal_call(
+        "create_plan",
+        {"property_name": "X", "ask_price": 12_000_000},
+        [_plan()],
     )
-    assert body["rejected"] is True
-    assert "tasks" in body["error"]
+    assert "tasks" in text
+    assert "osm_geocode" in text
     assert turn_ctx.checklist() == []
 
 

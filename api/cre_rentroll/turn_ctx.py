@@ -12,7 +12,10 @@ _retry_n: ContextVar[int] = ContextVar("cre_retry_n", default=0)
 _plan_skills: ContextVar[list[str]] = ContextVar("cre_plan_skills", default=[])
 _plan_inventories: ContextVar[list[str]] = ContextVar("cre_plan_inventories", default=[])
 _llm_kinds: ContextVar[list[str]] = ContextVar("cre_llm_kinds", default=[])
-_llm_plan: ContextVar[str | None] = ContextVar("cre_llm_plan", default=None)
+# Mutable box so copy_context() tool threads share plan text updates.
+_llm_plan: ContextVar[dict[str, str | None] | None] = ContextVar(
+    "cre_llm_plan", default=None
+)
 _planless: ContextVar[str | None] = ContextVar("cre_planless", default=None)
 _llm_calls: ContextVar[list[str]] = ContextVar("cre_llm_calls", default=[])
 _llm_usage: ContextVar[list[tuple[int | None, int | None]]] = ContextVar("cre_llm_usage", default=[])
@@ -38,7 +41,7 @@ def reset_turn(
     _username.set(username)
     _asked_as_of.set(None)
     _llm_kinds.set([])
-    _llm_plan.set(None)
+    _llm_plan.set({"value": None})
     _checklist.set([])
     _planless.set(None)
     _eval_scores.set({"value": None})
@@ -211,11 +214,18 @@ def llm_kind_ran(kind: str) -> bool:
 
 
 def set_llm_plan(text: str) -> None:
-    _llm_plan.set(text)
+    box = _llm_plan.get()
+    if isinstance(box, dict):
+        box["value"] = text
+        return
+    _llm_plan.set({"value": text})
 
 
 def llm_plan() -> str | None:
-    return _llm_plan.get()
+    box = _llm_plan.get()
+    if isinstance(box, dict):
+        return box.get("value")
+    return box if isinstance(box, str) else None
 
 
 def set_planless(tool: str | None) -> None:
@@ -232,7 +242,25 @@ def checklist() -> list[dict[str, str]]:
 
 
 def set_checklist(items: list[dict[str, str]]) -> None:
-    _checklist.set([{"text": str(i.get("text") or ""), "status": str(i.get("status") or "pending")} for i in items])
+    """Replace checklist rows in place.
+
+    Tool calls run inside copy_context(); ContextVar.set() there would not
+    propagate. Mutate the list object installed in reset_turn so every
+    snapshot sees the same checklist.
+    """
+    rows = [
+        {
+            "text": str(i.get("text") or ""),
+            "status": str(i.get("status") or "pending"),
+        }
+        for i in items
+    ]
+    current = _checklist.get()
+    if current is None:
+        _checklist.set(rows)
+        return
+    current.clear()
+    current.extend(rows)
 
 
 def set_eval_query(query: str | None) -> None:

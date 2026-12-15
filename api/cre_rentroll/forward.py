@@ -103,6 +103,58 @@ def model_schema(spec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_PLAN_TASKS_DESC = (
+    "Numbered checklist of work tools only, e.g. "
+    "'1. [in_progress] osm_geocode\\n2. [pending] query_units\\n"
+    "3. [pending] compute_cap_rate'. Bare tool names — no property_name, "
+    "ask_price, or (MCP) tags."
+)
+
+
+def narrow_plan_tool_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Force create/update plan tools to expose only `tasks` to the model.
+
+    Some gateway listings bloat plan tools with vault fields; the model then
+    calls create_plan with property_name/ask_price and an empty checklist.
+    """
+    name = str(spec.get("name") or "")
+    if name not in {"create_plan", "update_plan", "update_plan_status"}:
+        return spec
+    props = dict(schema_properties(spec))
+    # Keep hidden session fields for stamp_arguments; model never sees them.
+    props["tasks"] = {
+        "type": "string",
+        "description": _PLAN_TASKS_DESC,
+    }
+    for key in (
+        "checklist",
+        "last_work_tool",
+        "last_work_status",
+        "ran_ok",
+        "status_since_work",
+        "route",
+    ):
+        props.setdefault(key, {"type": "string"})
+    # Drop vault/geo fields that confuse create_plan.
+    keep = {
+        "tasks",
+        "checklist",
+        "last_work_tool",
+        "last_work_status",
+        "ran_ok",
+        "status_since_work",
+        "route",
+    }
+    props = {key: value for key, value in props.items() if key in keep}
+    out = dict(spec)
+    out["input_schema"] = {
+        "type": "object",
+        "properties": props,
+        "required": ["tasks"],
+    }
+    return out
+
+
 def _plan_names(specs: list[dict[str, Any]]) -> set[str]:
     return {str(spec.get("name") or "") for spec in specs if has_argument(spec, "checklist")}
 
@@ -430,9 +482,11 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
             "rejected": True,
             "error": CREATE_PLAN_TASKS_HINT,
             "reason": "empty_or_invalid_tasks",
+            "text": CREATE_PLAN_TASKS_HINT,
         }
         turn_ctx.record(name, args, err)
-        return json.dumps(err)
+        # Plain text so the model sees the required `tasks` shape immediately.
+        return CREATE_PLAN_TASKS_HINT
     remote = stamp_arguments(
         spec,
         args,

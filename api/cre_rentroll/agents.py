@@ -513,16 +513,17 @@ def _setup_tools_strands(
         return []
     from strands import tool as strands_tool
 
-    from cre_rentroll.forward import deal_call, tool_function
+    from cre_rentroll.forward import deal_call, narrow_plan_tool_spec, tool_function
 
     by_name = {str(spec.get("name") or ""): spec for spec in specs}
-    spec_list = list(specs)
+    spec_list = [narrow_plan_tool_spec(spec) for spec in specs]
     mapping = agent_tool_impls()
     wrapped = []
     for name in names:
         spec = by_name.get(name)
         if spec is not None:
             # TOOL CALL SETUP: Start - build one gateway tool
+            spec = narrow_plan_tool_spec(spec)
             raw = tool_function(spec, lambda tool_name, args, _specs=spec_list: deal_call(tool_name, args, _specs))
             fn = _context_bound(raw, name)
             description = str(spec.get("description") or name)
