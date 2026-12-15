@@ -216,13 +216,27 @@ def compute_cap_rate(
     if ask_price <= 0:
         return json.dumps({"ok": False, "error": "ask_price must be positive"})
     income = roll.in_place_monthly * 12
-    basis = float(noi) if noi is not None else income
+    trusted = None
+    if noi is not None:
+        try:
+            offered = float(noi)
+        except (TypeError, ValueError):
+            offered = None
+        if offered is not None and income > 0:
+            ratio = offered / income
+            if 0.25 <= ratio <= 1.25:
+                trusted = offered
+    basis = float(trusted) if trusted is not None else income
     return json.dumps(
         {
             "ask_price": ask_price,
             "basis": round(basis, 2),
             "implied_cap": round(basis / ask_price, 6),
-            "implied_on_income": noi is None,
-            "note": "NOI incomplete — cap uses in-place income" if noi is None else "cap uses NOI",
+            "implied_on_income": trusted is None,
+            "note": (
+                "NOI incomplete — cap uses in-place income"
+                if trusted is None
+                else "cap uses NOI"
+            ),
         }
     )

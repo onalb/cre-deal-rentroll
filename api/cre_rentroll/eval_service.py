@@ -442,6 +442,143 @@ def vault_headline_nums(roll: CanonicalRentRoll | None) -> str:
     )
 
 
+# Number bound to a headline noun (not every number in a sentence that mentions units).
+_BOUND_CLAIMS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(
+            r"(?i)(?:unit\s*count|monthly\s*units?|#\s*of\s*units?)\s*[:=]?\s*"
+            r"(-?\d[\d,]*(?:\.\d+)?)|"
+            r"(-?\d[\d,]*(?:\.\d+)?)\s*(?:unit\s*count|monthly\s*units?)\b"
+        ),
+        "unit_count",
+    ),
+    (
+        re.compile(
+            r"(?i)(?<!vacant\s)(?<!occupied\s)(-?\d[\d,]*(?:\.\d+)?)\s+units?\b|"
+            r"\bunits?\s*[:=]\s*(-?\d[\d,]*(?:\.\d+)?)"
+        ),
+        "unit_count",
+    ),
+    (
+        re.compile(
+            r"(?i)(-?\d[\d,]*(?:\.\d+)?)\s+vacant\s+units?\b|"
+            r"(-?\d[\d,]*(?:\.\d+)?)\s+are\s+vacant\b|"
+            r"\bvacant(?:\s+units?)?\s*[:=]\s*(-?\d[\d,]*(?:\.\d+)?)"
+        ),
+        "vacant_count",
+    ),
+    (
+        re.compile(
+            r"(?i)(-?\d[\d,]*(?:\.\d+)?)\s+occupied\s+units?\b|"
+            r"(-?\d[\d,]*(?:\.\d+)?)\s+are\s+occupied\b|"
+            r"\boccupied(?:\s+units?)?\s*[:=]\s*(-?\d[\d,]*(?:\.\d+)?)"
+        ),
+        "occupied_count",
+    ),
+    (
+        re.compile(
+            r"(?i)\boccupanc(?:y|ies)\s*(?:rate\s*)?[:=]?\s*(-?\d[\d,]*(?:\.\d+)?%?)|"
+            r"(-?\d[\d,]*(?:\.\d+)?%?)\s+occupanc(?:y|ies)\b"
+        ),
+        "occupancy_pct",
+    ),
+    (
+        re.compile(
+            r"(?i)(-?\d[\d,]*(?:\.\d+)?)\s+(?:mtm|month[\s-]*to[\s-]*month)\b|"
+            r"\b(?:mtm|month[\s-]*to[\s-]*month)(?:\s+(?:tenanc\w*|leases?|units?))?\s*[:=]?\s*"
+            r"(-?\d[\d,]*(?:\.\d+)?)"
+        ),
+        "mtm_count",
+    ),
+)
+
+
+def _query_units_ran(traces: list[dict[str, Any]]) -> bool:
+    return any(str(t.get("name") or "") == "query_units" for t in traces or [])
+
+
+def _headline_from_roll_traces(
+    roll: CanonicalRentRoll | None, traces: list[dict[str, Any]]
+) -> dict[str, float]:
+    out: dict[str, float] = {}
+    if roll is not None:
+        out["unit_count"] = float(roll.unit_count)
+        out["occupied_count"] = float(roll.occupied_count)
+        out["vacant_count"] = float(roll.vacant_count)
+        out["mtm_count"] = float(roll.mtm_count)
+        out["occupancy_pct"] = float(roll.occupancy_pct)
+    for t in traces or []:
+        if str(t.get("name") or "") != "query_units":
+            continue
+        result = t.get("result")
+        if not isinstance(result, dict):
+            continue
+        for key in (
+            "unit_count",
+            "occupied_count",
+            "vacant_count",
+            "mtm_count",
+            "occupancy_pct",
+        ):
+            if result.get(key) is None:
+                continue
+            try:
+                out[key] = float(result[key])
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def vault_calc_contradiction_hits(
+    draft: str, roll: CanonicalRentRoll | None, traces: list[dict[str, Any]]
+) -> list[dict[str, str]]:
+    """Misattributed headline figures (e.g. Monthly Units: 0 when mtm is 0).
+
+    Only flags numbers that are otherwise vault-known (or structural 0/1/12/100)
+    but bound to the wrong claim. Pure invented/derived figures stay N/A via
+    vault_calc_invented.
+    """
+    if not (draft or "").strip():
+        return []
+    if not _query_units_ran(traces) and roll is None:
+        return []
+    headlines = _headline_from_roll_traces(roll, traces)
+    if not headlines:
+        return []
+    allowed = _allowed_numbers(roll, traces)
+    hits: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for pattern, key in _BOUND_CLAIMS:
+        expected = headlines.get(key)
+        if expected is None:
+            continue
+        for m in pattern.finditer(draft):
+            raw = next((g for g in m.groups() if g is not None), None)
+            if raw is None:
+                continue
+            tok = str(raw)
+            try:
+                v = float(tok.replace(",", "").rstrip("%"))
+            except ValueError:
+                continue
+            if _num_close(v, expected):
+                continue
+            if key == "occupancy_pct" and (
+                _num_close(v, expected * 100.0) or _num_close(v, expected)
+            ):
+                continue
+            known = v in _STRUCTURAL or any(_num_close(v, float(a)) for a in allowed)
+            if not known:
+                continue
+            excerpt = _sentence_excerpt(draft, m.start(), m.end())
+            mark = f"{tok}|{key}|{excerpt}"
+            if mark in seen:
+                continue
+            seen.add(mark)
+            hits.append({"token": tok.rstrip("%"), "excerpt": excerpt})
+    return hits
+
+
 def vault_calc_invented_hits(
     draft: str, roll: CanonicalRentRoll | None, traces: list[dict[str, Any]]
 ) -> list[dict[str, str]]:
@@ -575,14 +712,17 @@ def format_eval_log(scores: EvalScores, decision: str) -> str:
 def vault_calc_ok(
     draft: str, roll: CanonicalRentRoll | None, traces: list[dict[str, Any]]
 ) -> bool | None:
-    """Allowlist check only. Cannot tell 'wrong vault field' vs derived math.
+    """Allowlist + headline-claim check.
 
     True: every cited number is a headline vault/calc/geo allowlist value.
+    False: a unit/occupancy/vacant/mtm claim contradicts query_units/roll.
     None: a cited number is absent (derived math, extra figure) — N/A, not ok,
-    not mismatch. Never returns False (unknown is not a contradiction).
+    not mismatch.
     """
     if not (draft or "").strip():
         return None
+    if vault_calc_contradiction_hits(draft, roll, traces):
+        return False
     nums = _numbers(draft)
     if not nums:
         return True

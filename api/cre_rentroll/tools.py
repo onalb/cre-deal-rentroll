@@ -844,9 +844,23 @@ def _capability(name: str, arguments: dict[str, Any]) -> str:
     roll here instead. The local gateway still receives the call.
     """
     from cre_rentroll.capabilities_client import GATEWAY_REQUIRED, call_deal_tool
+    from cre_rentroll.checklist_runtime import (
+        auto_advance_after_work,
+        trusted_cap_noi,
+        work_tool_checklist_error,
+    )
     from cre_rentroll.mcp_gateway import _is_agentcore, mcp_url
 
     payload_args = {key: value for key, value in arguments.items() if value is not None}
+    blocked = work_tool_checklist_error(name)
+    if blocked:
+        err = {"ok": False, "rejected": True, "error": blocked, "reason": "off_list"}
+        turn_ctx.record(name, payload_args, err)
+        return json.dumps(err)
+    if name == "compute_cap_rate":
+        payload_args["noi"] = trusted_cap_noi(payload_args.get("noi"))
+        if payload_args.get("noi") is None:
+            payload_args.pop("noi", None)
     user = turn_ctx.username() or os.environ.get("CRE_RENTROLL_USER") or ""
     from cre_rentroll.capabilities_client import gateway_base
 
@@ -906,6 +920,7 @@ def _capability(name: str, arguments: dict[str, Any]) -> str:
     except Exception as exc:
         err = {"ok": False, "error": str(exc), "source": "capabilities-gateway"}
         turn_ctx.record(name, payload_args, err)
+        auto_advance_after_work(name, err)
         if name == "web_search":
             raise RuntimeError(str(exc)) from exc
         return json.dumps(err)
@@ -920,6 +935,7 @@ def _capability(name: str, arguments: dict[str, Any]) -> str:
 
         note_awaiting_followup(user, bool(result.get("awaiting_followup")))
     turn_ctx.record(name, payload_args, result)
+    auto_advance_after_work(name, result)
     if name == "web_search" and result.get("ok") is False:
         raise RuntimeError(str(result.get("error") or "web_search failed"))
     if name == "compute_cap_rate" and result.get("error"):
@@ -1082,6 +1098,7 @@ def score_gcr(draft: str) -> str:
     from cre_rentroll.eval_service import (
         need_replan_hint,
         prediction_clarify_draft,
+        vault_calc_contradiction_hits,
         vault_calc_invented_hits,
         vault_calc_log_label,
     )
@@ -1117,7 +1134,10 @@ def score_gcr(draft: str) -> str:
     g = scores.G or 0
     c = scores.request_C or 0
     hits = (
-        vault_calc_invented_hits(text, roll, traces) if scores.vault_calc_ok is False else []
+        vault_calc_contradiction_hits(text, roll, traces)
+        or vault_calc_invented_hits(text, roll, traces)
+        if scores.vault_calc_ok is False
+        else []
     )
     invented = [h["token"] for h in hits]
     vault_label = vault_calc_log_label(

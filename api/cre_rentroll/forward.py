@@ -483,7 +483,19 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
         }
         turn_ctx.record(name, dict(model_args), err)
         return json.dumps(err)
+    if is_work and name != "score_gcr":
+        from cre_rentroll.checklist_runtime import work_tool_checklist_error
+
+        blocked = work_tool_checklist_error(name)
+        if blocked:
+            err = {"ok": False, "rejected": True, "error": blocked, "reason": "off_list"}
+            turn_ctx.record(name, dict(model_args), err)
+            return json.dumps(err)
     args = dict(model_args)
+    if name == "compute_cap_rate":
+        from cre_rentroll.checklist_runtime import trusted_cap_noi
+
+        args["noi"] = trusted_cap_noi(args.get("noi"))
     if name in _PLAN_TOOLS and name != "reflection":
         args["tasks"] = normalize_plan_tasks(args.get("tasks"))
     if name == "create_plan" and not tasks_name_work_tools(args.get("tasks")):
@@ -551,6 +563,10 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
     except Exception as exc:
         err = {"ok": False, "error": str(exc), "source": "capabilities-gateway"}
         turn_ctx.record(name, dict(model_args), err)
+        if is_work and name != "score_gcr":
+            from cre_rentroll.checklist_runtime import auto_advance_after_work
+
+            auto_advance_after_work(name, err)
         return json.dumps(err)
     if isinstance(body, dict) and name in _PLAN_TOOLS:
         rows = body.get("checklist")
@@ -563,5 +579,10 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
         plan = body.get("plan")
         if isinstance(plan, str) and plan:
             turn_ctx.set_llm_plan(plan)
-    turn_ctx.record(name, args, body if isinstance(body, dict) else {"text": body})
+    payload = body if isinstance(body, dict) else {"text": body}
+    turn_ctx.record(name, args, payload)
+    if is_work and name != "score_gcr":
+        from cre_rentroll.checklist_runtime import auto_advance_after_work
+
+        auto_advance_after_work(name, payload)
     return _model_text(body)
