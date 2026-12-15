@@ -345,9 +345,11 @@ def _assert_oos_no_tools(out, captured, seen, text: str):
     assert "n/a (out of scope)" in summary
     assert not any(row["step"] == "scope" for row in seen)
     assert not any(row.get("tools") for row in seen)
+    # version/summary lines name deal/gateway builds; skip those steps here
     assert not any(
         name in (row.get("message") or "")
         for row in seen
+        if row["step"] not in ("version", "summary")
         for name in (
             "web_search",
             "osm_geocode",

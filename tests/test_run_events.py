@@ -728,6 +728,8 @@ def test_update_plan_run_log_keeps_checklist_diff():
     reset_turn("tester")
     try:
         create_plan("1. [in_progress] query_units\n2. [pending] compute_income")
+        # Status updates require a work tool first (harness guard).
+        record("query_units", {}, {"ok": True, "unit_count": 12})
         update_plan_status("1. [x] query_units\n2. **in_progress** compute_income")
     finally:
         reset(token)
