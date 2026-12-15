@@ -5,7 +5,13 @@ from __future__ import annotations
 import json
 
 from cre_rentroll import turn_ctx
-from cre_rentroll.forward import deal_call, model_schema, stamp_arguments, tool_function
+from cre_rentroll.forward import (
+    deal_call,
+    model_schema,
+    normalize_plan_tasks,
+    stamp_arguments,
+    tool_function,
+)
 
 
 def _units() -> dict:
@@ -148,6 +154,41 @@ def test_deal_call_blocks_work_tool_before_checklist(monkeypatch):
     body = json.loads(deal_call("query_units", {}, [_units()]))
     assert body["rejected"] is True
     assert "create_plan" in body["error"]
+
+
+def test_normalize_plan_tasks_strips_mcp_and_coerces_list():
+    assert (
+        normalize_plan_tasks(
+            [
+                "1. [in_progress] osm_geocode (MCP)",
+                "2. [pending] query_units (MCP)",
+            ]
+        )
+        == "1. [in_progress] osm_geocode\n2. [pending] query_units"
+    )
+    assert "osm_geocode" in normalize_plan_tasks(
+        "1. osm_geocode (MCP), 2. query_units (tool)"
+    )
+
+
+def test_work_tool_response_does_not_wipe_checklist(monkeypatch):
+    turn_ctx.reset_turn("ada")
+    turn_ctx.set_checklist(
+        [
+            {"text": "query_units", "status": "in_progress"},
+            {"text": "compute_cap_rate", "status": "pending"},
+        ]
+    )
+
+    def fake(name, arguments, timeout=180.0):
+        return json.dumps({"ok": True, "unit_count": 164, "checklist": []})
+
+    monkeypatch.setattr("cre_rentroll.capabilities_client.call_deal_tool", fake)
+    deal_call("query_units", {}, [_units()])
+    assert [row["text"] for row in turn_ctx.checklist()] == [
+        "query_units",
+        "compute_cap_rate",
+    ]
 
 
 def test_agentcore_deal_call_reads_the_page_roll(monkeypatch):

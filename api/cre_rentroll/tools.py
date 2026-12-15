@@ -571,12 +571,15 @@ def _deal_model_text(name: str, body: dict[str, Any]) -> str:
 def _dispatch_plan(name: str, model_args: dict[str, Any]) -> str:
     """POST the one MCP. The gateway returns the next checklist. No local fallback."""
     from cre_rentroll.capabilities_client import GATEWAY_REQUIRED, call_deal_tool
+    from cre_rentroll.forward import normalize_plan_tasks
     from cre_rentroll.mcp_gateway import mcp_url
 
     recorded = dict(model_args)
     if name == "reflection":
         recorded["analysis"] = str(model_args.get("analysis") or "").strip()
         recorded["need_replan"] = bool(model_args.get("need_replan"))
+    elif "tasks" in recorded:
+        recorded["tasks"] = normalize_plan_tasks(recorded.get("tasks"))
     from cre_rentroll.capabilities_client import gateway_base
 
     if not mcp_url() and not gateway_base():
@@ -610,10 +613,13 @@ def _dispatch_plan(name: str, model_args: dict[str, Any]) -> str:
         turn_ctx.record(name, recorded, err)
         return json.dumps(err)
     checklist = body.get("checklist")
-    if isinstance(checklist, list):
+    # Do not wipe a stored plan with an empty rejected payload.
+    if isinstance(checklist, list) and (checklist or body.get("ok") is True):
         turn_ctx.set_checklist(checklist)
     if name != "reflection":
-        turn_ctx.set_llm_plan(str(body.get("plan") or ""))
+        plan = str(body.get("plan") or "")
+        if plan:
+            turn_ctx.set_llm_plan(plan)
     shown = _deal_model_text(name, body)
     if name == "reflection":
         body["analysis"] = recorded["analysis"]
@@ -678,9 +684,14 @@ def create_plan(tasks: str) -> str:
     What: `tasks` is a numbered checklist (string, JSON list, or items with status).
     How: Stores the list and emits the initial plan.     A second call is rejected.
     """
-    from cre_rentroll.forward import CREATE_PLAN_TASKS_HINT, tasks_name_work_tools
+    from cre_rentroll.forward import (
+        CREATE_PLAN_TASKS_HINT,
+        normalize_plan_tasks,
+        tasks_name_work_tools,
+    )
 
-    if not tasks_name_work_tools(tasks):
+    cleaned = normalize_plan_tasks(tasks)
+    if not tasks_name_work_tools(cleaned):
         err = {
             "ok": False,
             "rejected": True,
@@ -689,7 +700,7 @@ def create_plan(tasks: str) -> str:
         }
         turn_ctx.record("create_plan", {"tasks": tasks}, err)
         return json.dumps(err)
-    return _dispatch_plan("create_plan", {"tasks": tasks})
+    return _dispatch_plan("create_plan", {"tasks": cleaned})
 
 
 def update_plan(tasks: str) -> str:

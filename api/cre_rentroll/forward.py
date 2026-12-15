@@ -315,31 +315,57 @@ CREATE_PLAN_TASKS_HINT = (
     "1. [in_progress] osm_geocode\n"
     "2. [pending] query_units\n"
     "3. [pending] compute_cap_rate\n"
-    "Do not pass property_name, ask_price, occupancy, or other vault fields here."
+    "Use bare tool names only — never property_name, ask_price, occupancy, "
+    "or operator tags like (MCP)."
 )
+
+_OPERATOR_TAG = re.compile(
+    r"\s*\((?:MCP|tool|skill|LLM)\)\s*",
+    re.I,
+)
+_NUM_LINE = re.compile(r"^\s*\d+[.)\-:]")
+
+
+def strip_operator_tags(text: str) -> str:
+    """Drop (MCP)/(tool)/(skill)/(LLM) the model copies from operator logs."""
+    return _OPERATOR_TAG.sub(" ", text or "").strip()
+
+
+def normalize_plan_tasks(tasks: Any) -> str:
+    """Coerce tasks to a newline checklist string with bare tool names."""
+    if tasks is None:
+        return ""
+    if isinstance(tasks, dict) and "tasks" in tasks:
+        return normalize_plan_tasks(tasks.get("tasks"))
+    lines: list[str] = []
+    if isinstance(tasks, (list, tuple)):
+        for index, row in enumerate(tasks, 1):
+            if isinstance(row, dict):
+                raw = str(row.get("text") or row.get("task") or row.get("title") or "")
+                status = str(row.get("status") or "").strip()
+                body = strip_operator_tags(raw)
+                if status and not re.search(r"\[[^\]]+\]", body):
+                    body = f"[{status}] {body}".strip()
+            else:
+                body = strip_operator_tags(str(row))
+            if not body:
+                continue
+            if not _NUM_LINE.match(body):
+                body = f"{index}. {body}"
+            lines.append(body)
+        return "\n".join(lines)
+    blob = strip_operator_tags(str(tasks))
+    # Also strip tags mid-line when the whole blob is one string.
+    blob = _OPERATOR_TAG.sub(" ", blob)
+    return "\n".join(part.strip() for part in blob.splitlines() if part.strip())
 
 
 def tasks_name_work_tools(tasks: Any) -> bool:
     """True when tasks text/list mentions at least one deal work tool."""
-    if tasks is None:
+    blob = normalize_plan_tasks(tasks).lower()
+    if not blob.strip():
         return False
-    if isinstance(tasks, (list, tuple)):
-        blob = " ".join(
-            str(
-                row.get("text")
-                if isinstance(row, dict)
-                else row
-            )
-            for row in tasks
-        )
-    elif isinstance(tasks, dict):
-        blob = json.dumps(tasks)
-    else:
-        blob = str(tasks)
-    lower = blob.lower()
-    if not lower.strip():
-        return False
-    return any(name in lower for name in _WORK_TOOLS)
+    return any(name in blob for name in _WORK_TOOLS)
 
 
 def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]) -> str:
@@ -395,18 +421,21 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
         }
         turn_ctx.record(name, dict(model_args), err)
         return json.dumps(err)
-    if name == "create_plan" and not tasks_name_work_tools(model_args.get("tasks")):
+    args = dict(model_args)
+    if name in _PLAN_TOOLS and name != "reflection":
+        args["tasks"] = normalize_plan_tasks(args.get("tasks"))
+    if name == "create_plan" and not tasks_name_work_tools(args.get("tasks")):
         err = {
             "ok": False,
             "rejected": True,
             "error": CREATE_PLAN_TASKS_HINT,
             "reason": "empty_or_invalid_tasks",
         }
-        turn_ctx.record(name, dict(model_args), err)
+        turn_ctx.record(name, args, err)
         return json.dumps(err)
     remote = stamp_arguments(
         spec,
-        model_args,
+        args,
         route="deal",
         username=turn_ctx.username() or "",
         as_of=turn_ctx.asked_as_of() or "",
@@ -459,12 +488,16 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
         err = {"ok": False, "error": str(exc), "source": "capabilities-gateway"}
         turn_ctx.record(name, dict(model_args), err)
         return json.dumps(err)
-    if isinstance(body, dict):
+    if isinstance(body, dict) and name in _PLAN_TOOLS:
         rows = body.get("checklist")
-        if isinstance(rows, list):
-            turn_ctx.set_checklist([row for row in rows if isinstance(row, dict)])
+        # Only plan tools may rewrite the checklist. Never wipe a good plan
+        # with an empty rejected create/update payload.
+        if isinstance(rows, list) and (rows or body.get("ok") is True):
+            turn_ctx.set_checklist(
+                [row for row in rows if isinstance(row, dict)]
+            )
         plan = body.get("plan")
-        if isinstance(plan, str) and plan and has_argument(spec, "checklist"):
+        if isinstance(plan, str) and plan:
             turn_ctx.set_llm_plan(plan)
-    turn_ctx.record(name, dict(model_args), body if isinstance(body, dict) else {"text": body})
+    turn_ctx.record(name, args, body if isinstance(body, dict) else {"text": body})
     return _model_text(body)
