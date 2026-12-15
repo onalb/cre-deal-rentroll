@@ -223,6 +223,41 @@ def test_tool_message_summarizes_without_grid():
     assert "gamma" not in clipped
 
 
+def test_vault_tool_message_shows_off_list_reject():
+    """Rejected vault math must not look like a successful None/None result."""
+    err = (
+        "compute_cap_rate is not on the open checklist. Call update_plan with "
+        "the NEW remaining work (add compute_cap_rate) first, then compute_cap_rate."
+    )
+    cap = tool_message(
+        "compute_cap_rate",
+        {"ask_price": 12_000_000},
+        {"ok": False, "rejected": True, "reason": "off_list", "error": err},
+    )
+    assert "failed:" in cap
+    assert "not on the open checklist" in cap
+    assert "None on ask" not in cap
+    income = tool_message(
+        "compute_income",
+        {},
+        {"ok": False, "rejected": True, "reason": "off_list", "error": "off list"},
+    )
+    assert income.startswith("compute_income (MCP) failed:")
+    assert "monthly None" not in income
+    noi = tool_message(
+        "compute_noi",
+        {},
+        {"ok": False, "rejected": True, "error": "off list"},
+    )
+    assert noi.startswith("compute_noi (MCP) failed:")
+    units = tool_message(
+        "query_units",
+        {},
+        {"ok": False, "rejected": True, "error": "off list"},
+    )
+    assert units.startswith("query_units (MCP) failed:")
+
+
 def test_emit_skills_attached_is_not_llm_or_tool():
     seen = []
     token = bind(seen.append)

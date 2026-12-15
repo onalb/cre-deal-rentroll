@@ -378,18 +378,26 @@ def tool_message(
     if followup:
         shown = f"{shown} follow-up"
     if name == "query_units":
+        if r.get("ok") is False:
+            return f"{shown} failed: {_prose_for_run_log(r.get('error') or 'failed')}"
         return _query_units_log(shown, args or {}, r)
     if name == "compute_income":
+        if r.get("ok") is False:
+            return f"{shown} failed: {_prose_for_run_log(r.get('error') or 'failed')}"
         return (
             f"{shown} → monthly {r.get('in_place_monthly')}, "
             f"occupied {r.get('occupied_count')}, vacant {r.get('vacant_count')}, "
             f"MTM {r.get('mtm_count')}"
         )
     if name == "compute_noi":
+        if r.get("ok") is False:
+            return f"{shown} failed: {_prose_for_run_log(r.get('error') or 'failed')}"
         if r.get("noi_incomplete"):
             return f"{shown} → NOI incomplete (no opex)"
         return f"{shown} → NOI {r.get('noi')}"
     if name == "compute_cap_rate":
+        if r.get("ok") is False:
+            return f"{shown} failed: {_prose_for_run_log(r.get('error') or 'failed')}"
         return f"{shown} → {r.get('implied_cap')} on ask {r.get('ask_price')}"
     if name == "ask_vacancy":
         if r.get("ok") is False:
