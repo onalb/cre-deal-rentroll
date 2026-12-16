@@ -1223,6 +1223,26 @@ def _planless_guard(name: str, fn: Any) -> Any:
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> str:
+        if name in WORK_TOOL_NAMES:
+            from cre_rentroll.planless import off_ask_work_tool
+            from cre_rentroll.predict_followup import (
+                is_followup_reply,
+                session_awaiting_followup,
+            )
+
+            follow = bool(
+                session_awaiting_followup(turn_ctx.username() or "")
+                and is_followup_reply(turn_ctx.eval_query() or "")
+            )
+            off_ask = off_ask_work_tool(
+                name,
+                turn_ctx.eval_query() or "",
+                predict_followup=follow,
+            )
+            if off_ask:
+                err = {"ok": False, "rejected": True, "error": off_ask}
+                turn_ctx.record(name, dict(kwargs), err)
+                return json.dumps(err)
         if name in WORK_TOOL_NAMES and not turn_ctx.checklist():
             blocked = turn_ctx.reject_extra_work_tool(name)
             if blocked:

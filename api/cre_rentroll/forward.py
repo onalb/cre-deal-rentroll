@@ -446,6 +446,26 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
         and name != "score_gcr"
         and not has_argument(spec, "checklist")
     )
+    if is_work and name != "score_gcr" and not has_argument(spec, "checklist"):
+        from cre_rentroll.planless import off_ask_work_tool
+        from cre_rentroll.predict_followup import (
+            is_followup_reply,
+            session_awaiting_followup,
+        )
+
+        follow = bool(
+            session_awaiting_followup(turn_ctx.username() or "")
+            and is_followup_reply(turn_ctx.eval_query() or "")
+        )
+        off_ask = off_ask_work_tool(
+            name,
+            turn_ctx.eval_query() or "",
+            predict_followup=follow,
+        )
+        if off_ask:
+            err = {"ok": False, "rejected": True, "error": off_ask}
+            turn_ctx.record(name, dict(model_args), err)
+            return json.dumps(err)
     # No checklist yet: the model's first work tool is the choice. A second
     # distinct work tool waits for update_plan.
     if (

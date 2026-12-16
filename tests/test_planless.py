@@ -8,7 +8,12 @@ import json
 import pytest
 
 from cre_rentroll import turn_ctx
-from cre_rentroll.planless import single_tool_intent, this_roll_needs_file
+from cre_rentroll.planless import (
+    drop_unasked_carryover,
+    off_ask_work_tool,
+    single_tool_intent,
+    this_roll_needs_file,
+)
 from cre_rentroll.tools import TOOL_IMPLS
 
 
@@ -93,6 +98,53 @@ def test_ambiguous_asks_stay_planned():
     ]
     for message, has_vault in cases:
         assert single_tool_intent(message, has_vault=has_vault) is None
+
+
+_HEADLINE = (
+    "What's the unit count, occupancy, in-place monthly income, vacant count, "
+    "average unit sqft, and any month-to-month on this rent roll?"
+)
+
+
+def test_headline_roll_question_rejects_prior_turn_cap_rate_and_map():
+    assert off_ask_work_tool("query_units", _HEADLINE) is None
+    assert off_ask_work_tool("compute_income", _HEADLINE) is None
+    for name in ("compute_cap_rate", "compute_noi", "osm_geocode", "web_search"):
+        err = off_ask_work_tool(name, _HEADLINE)
+        assert err is not None
+        assert "did not ask" in err
+        assert "update_plan" in err
+    turn_ctx.reset_turn("ada")
+    turn_ctx.set_eval_query(_HEADLINE)
+    turn_ctx.set_checklist([{"text": "compute_cap_rate", "status": "in_progress"}])
+    blocked = json.loads(TOOL_IMPLS["compute_cap_rate"](ask_price=12_000_000))
+    assert blocked["rejected"] is True
+    assert "did not ask" in blocked["error"]
+
+
+def test_headline_answer_drops_carried_cap_rate_line():
+    prose = (
+        "Unit count: 164\n"
+        "Occupancy: 92.07%\n"
+        "Implied Cap Rate at $12M Ask: 8.00%"
+    )
+    cleaned = drop_unasked_carryover(prose, _HEADLINE)
+    assert "164" in cleaned
+    assert "92.07%" in cleaned
+    assert "Cap Rate" not in cleaned
+    assert "8.00%" not in cleaned
+
+
+def test_map_mtm_and_cap_message_allows_those_tools():
+    asked = (
+        "Where is this property? Can you put it on a map, "
+        "how many units are month-to-month, and what cap rate at a $12M ask?"
+    )
+    assert off_ask_work_tool("osm_geocode", asked) is None
+    assert off_ask_work_tool("query_units", asked) is None
+    assert off_ask_work_tool("compute_cap_rate", asked) is None
+    assert off_ask_work_tool("web_search", "what is a rent roll") is None
+    assert off_ask_work_tool("compute_cap_rate", "") is None
 
 
 def test_guard_blocks_second_distinct_work_tool():

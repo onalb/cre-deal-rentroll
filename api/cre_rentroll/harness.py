@@ -10,7 +10,7 @@ from cre_rentroll.settings import openai_api_key
 from cre_rentroll.eval_service import cited_locate_map_draft, format_eval_log, gate
 from cre_rentroll.ingest import ack_text, as_of_from_message, ingest_bytes
 from cre_rentroll.memory import facts_prompt, generate_from_roll
-from cre_rentroll.planless import this_roll_needs_file
+from cre_rentroll.planless import drop_unasked_carryover, this_roll_needs_file
 from cre_rentroll.schemas import CanonicalRentRoll, ChatOutcome, EvalScores
 from cre_rentroll.present import (
     answer_prose,
@@ -107,8 +107,9 @@ _PLAN_MANDATE = (
     "compute_cap_rate / compute_noi unless THIS last message asked. "
     "If you must call a work tool that is not on the checklist, update_plan with the missing items "
     "FIRST, then that tool. "
-    "A second, different work tool after you skipped create_plan: call update_plan "
-    "with the NEW numbered remaining list first, then that tool. "
+    "A second work tool only if THIS last message asks for it. "
+    "A prior turn's ask price, cap rate, map pin, or NOI is not this message — "
+    "do not call update_plan to add it. "
 )
 
 
@@ -499,7 +500,10 @@ def run_task(
             username, messages, shown_user, traces, run_id, text=shown
         )
 
-    draft_text = _user_facing_draft(raw_draft, traces)
+    draft_text = drop_unasked_carryover(
+        _user_facing_draft(raw_draft, traces),
+        shown_user,
+    )
 
     if _vault_need_file_hit(traces):
         return _scope_need_file(
@@ -578,6 +582,7 @@ def _last_tool_error(traces: list[dict[str, Any]]) -> str:
             "traceback" in low
             or "call update_plan" in low
             or low.startswith("planless turn")
+            or low.startswith("the last user message did not ask")
         ):
             continue
         if len(err) > 400:

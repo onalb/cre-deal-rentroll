@@ -127,6 +127,97 @@ def single_tool_intent(
     return result
 
 
+_BUY_RE = re.compile(r"\b(buy|worth|acquire|underwrit\w*)\b", re.I)
+_NOI_RE = re.compile(
+    r"\b(noi|net\s+operating\s+income|opex|operating\s+expenses?)\b",
+    re.I,
+)
+_CAP_RE = re.compile(
+    r"\b(cap[\s-]*rates?|implied\s+cap|ask\s+price)\b|\$\s?\d",
+    re.I,
+)
+_MEMO_RE = re.compile(r"\b(memo|publish)\b", re.I)
+
+
+def off_ask_work_tool(
+    name: str,
+    message: str,
+    *,
+    predict_followup: bool = False,
+) -> str | None:
+    """Reject a work tool the last user message did not ask for.
+
+    Prior turns stay in the prompt as memory. They do not authorize another
+    map pin, ask price, cap rate, or NOI. An empty message does not reject,
+    so a caller with no current question leaves the tool alone.
+    """
+    text = (message or "").strip()
+    if not text:
+        return None
+    if _message_asks_for(name, text, predict_followup=predict_followup):
+        return None
+    return (
+        f"The last user message did not ask for {name}. "
+        "Do not carry a prior turn's map, ask price, cap rate, or NOI into this answer. "
+        "Do not call update_plan to add it. Answer this message only."
+    )
+
+
+def _message_asks_for(name: str, text: str, *, predict_followup: bool) -> bool:
+    occ = bool(_OCCUPANCY_RE.search(text))
+    income = bool(_THIS_ROLL_INCOME_RE.search(text))
+    this_roll = occ or income
+    forward = bool(_FORWARD_RE.search(text))
+    map_hit = bool(_MAP_ONLY_RE.search(text))
+    locate_fix = bool(
+        re.search(
+            r"\b(wrong (country|place|town|city)|search the map again|correct(?:ed|ion)?)\b",
+            text,
+            re.I,
+        )
+    )
+    definition = bool(_DEFINITION_RE.search(text))
+    area = bool(_AREA_FACTS_RE.search(text))
+    buy = bool(_BUY_RE.search(text))
+    if name == "query_units":
+        return this_roll and not forward
+    if name == "compute_income":
+        return (income or buy) and not forward
+    if name == "compute_noi":
+        return bool(_NOI_RE.search(text)) or buy
+    if name == "compute_cap_rate":
+        return bool(_CAP_RE.search(text)) or buy
+    if name == "osm_geocode":
+        return map_hit or locate_fix
+    if name == "web_search":
+        if map_hit or locate_fix or area:
+            return True
+        return definition and not this_roll
+    if name == "ask_prediction_agent":
+        return forward or (predict_followup and not is_current_book(text))
+    if name == "publish_memo":
+        return bool(_MEMO_RE.search(text))
+    return True
+
+
+_CAP_LINE_RE = re.compile(
+    r"cap[\s-]*rate|implied\s+cap|\bask\s+price\b",
+    re.I,
+)
+
+
+def drop_unasked_carryover(text: str, message: str) -> str:
+    """Drop cap-rate sentences the last message did not ask for."""
+    body = (text or "").strip()
+    if not body or off_ask_work_tool("compute_cap_rate", message) is None:
+        return body
+    kept: list[str] = []
+    for piece in re.split(r"\n|(?<=[.!?])\s+", body):
+        if piece.strip() and not _CAP_LINE_RE.search(piece):
+            kept.append(piece.strip())
+    return "\n".join(kept).strip()
+
+
 def this_roll_needs_file(message: str, *, has_vault: bool) -> bool:
     """True when THIS-roll figures are asked and there is no ingested roll.
 
