@@ -497,10 +497,8 @@ def test_harness_inventory_emit_is_not_step_plan(monkeypatch):
     inv_msgs = [row["message"] for row in seen if row["step"] == "inventory"]
     plan_rows = [row for row in seen if row["step"] == "plan"]
     skill_rows = [row for row in seen if row["step"] == "skills"]
-    assert any(
-        "query_units" in m and ("full tool menu" in m or "planless menu" in m)
-        for m in inv_msgs
-    )
+    assert any("full tool menu" in m for m in inv_msgs)
+    assert not any("planless menu" in m for m in inv_msgs)
     assert not any("RollAbstractor" in m for m in inv_msgs)
     assert not any("(LLM)" in m for m in inv_msgs)
     assert len(skill_rows) == 1
@@ -617,9 +615,11 @@ def test_vacant_only_prompt_does_not_require_compute_income(monkeypatch):
 
     sys = system_prompt(WITH_TOOLS, "").lower()
     assert "first action" in sys
-    assert "always call create_plan" in sys
-    assert "never skip create_plan" in sys
-    assert "skip create_plan only" not in sys
+    assert "you decide the first action" in sys
+    assert "do not call create_plan" in sys
+    assert "several work tools" in sys
+    assert "always call create_plan" not in sys
+    assert "never skip create_plan" not in sys
     assert "create_plan" in sys
     assert "update_plan" in sys
     assert "update_plan_status" in sys
@@ -1039,7 +1039,8 @@ def test_session_prompt_stuffs_prior_user_and_assistant_turns():
     assert "does in-place include vacant?" in text
     assert "occupied only" in text
     assert "Answer the last User message" in text
-    assert "first tool is always create_plan" in text.lower()
+    assert "you decide the first tool" in text.lower()
+    assert "if several work tools are needed, the first tool is create_plan" in text.lower()
     assert "per needed work tool" in text.lower()
     assert "not per comma" in text.lower()
     assert "per asked workstream" not in text.lower()

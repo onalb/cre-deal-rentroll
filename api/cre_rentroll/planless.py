@@ -1,9 +1,9 @@
-"""Deterministic single-tool routing: known one-tool asks skip create_plan.
+"""Keyword table for one-tool asks. The model decides plan versus planless.
 
-The harness (this module), not the model, decides planlessness — that turn's
-tool menu simply has no create_plan. skill_router decides whether predict
-skills/tools are attached. Stay planned only when a second *tool family* is
-present, not because the ask lists several this-roll figures with "and":
+The harness no longer strips create_plan from the menu. single_tool_intent
+remains the keyword table (tests and callers). is_current_book still marks
+a current-book follow-up. Stay a one-tool match only when a second *tool family*
+is absent, not because the ask lists several this-roll figures with "and":
 - this-roll figure lists (units, occupancy, vacant, MTM, in-place income) → query_units
 - income-only this-roll → compute_income
 - map + occupancy / cap + NOI / locate corrections → plan

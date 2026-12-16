@@ -441,48 +441,24 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
     from cre_rentroll.capabilities_client import call_deal_tool
 
     spec = next((item for item in specs if item.get("name") == name), {"name": name})
-    routed = turn_ctx.planless()
     is_work = name in _WORK_TOOLS or (
         name not in _PLAN_TOOLS
         and name != "score_gcr"
         and not has_argument(spec, "checklist")
     )
+    # No checklist yet: the model's first work tool is the choice. A second
+    # distinct work tool waits for update_plan.
     if (
-        routed
-        and name != routed
+        is_work
         and name != "score_gcr"
         and not has_argument(spec, "checklist")
         and not turn_ctx.checklist()
     ):
-        err = {
-            "ok": False,
-            "rejected": True,
-            "error": (
-                f"Planless turn — this ask was routed to {routed} only. "
-                f"{name} is extra work: call update_plan with the NEW "
-                "numbered remaining list first, then this tool."
-            ),
-        }
-        turn_ctx.record(name, dict(model_args), err)
-        return json.dumps(err)
-    # Planned turn: create_plan must land a real checklist before any work tool.
-    if (
-        not routed
-        and is_work
-        and name != "score_gcr"
-        and not turn_ctx.checklist()
-    ):
-        err = {
-            "ok": False,
-            "rejected": True,
-            "error": (
-                f"No checklist yet — call create_plan first with `tasks` as a "
-                f"numbered list of work tools, then {name}. "
-                + CREATE_PLAN_TASKS_HINT
-            ),
-        }
-        turn_ctx.record(name, dict(model_args), err)
-        return json.dumps(err)
+        blocked = turn_ctx.reject_extra_work_tool(name)
+        if blocked:
+            err = {"ok": False, "rejected": True, "error": blocked}
+            turn_ctx.record(name, dict(model_args), err)
+            return json.dumps(err)
     if is_work and name != "score_gcr":
         from cre_rentroll.checklist_runtime import work_tool_checklist_error
 

@@ -139,16 +139,16 @@ def system_prompt(inv: Inventory, facts: str) -> str:
         )
     if "create_plan" in inv.tool_names:
         intent_line = (
-            "Intent is your first create_plan checklist — Python does not pick a "
-            "specialist. "
+            "You decide this turn. One work tool answers the whole ask: call it, "
+            "then score_gcr, and do not call create_plan. Several work tools: "
+            "create_plan first. A second work tool after you skipped create_plan "
+            "needs update_plan with the new numbered list first. "
+            "Python does not pick a specialist. "
         )
     elif "update_plan" in inv.tool_names:
-        # Planless turn: the menu has no create_plan. Python already routed
-        # this ask to one work tool — go straight to it, then score_gcr.
         intent_line = (
-            "This turn is planless: Python routed the ask to a single work "
-            "tool. Call that work tool, then score_gcr — no create_plan. If you "
-            "discover more work, call update_plan with the new numbered list "
+            "create_plan is not on this menu. Call the work tool, then score_gcr. "
+            "If you discover more work, call update_plan with the new numbered list "
             "first, then that tool. "
         )
     else:
@@ -186,10 +186,12 @@ def system_prompt(inv: Inventory, facts: str) -> str:
         "did not ask for bullets. Never copy (skill), (tool), "
         "(MCP), or (LLM) into the user answer — those tags are operator logs, not the answer.\n"
         f"{file_scope}"
-        "FIRST action on in-scope CRE: always call create_plan ONCE listing each needed work tool "
+        "You decide the first action on in-scope CRE. One work tool answers the whole last "
+        "message: call that work tool, then score_gcr, and do not call create_plan. "
+        "Several work tools: call create_plan ONCE listing each needed work tool "
         "as a numbered line — not one item per comma or clause in the user sentence, and never "
         "'osm_geocode, query_units' as one item. "
-        "Never skip create_plan on in-scope CRE. A one-item checklist is fine when that one tool "
+        "A one-item checklist is fine when that one tool "
         "answers the whole last message (this-deal occupancy only → query_units; "
         "which floor plan is more likely vacant, or the probability a unit type is vacant "
         "→ one ask_prediction_agent, and cite its probabilities; a vacant headcount stays "

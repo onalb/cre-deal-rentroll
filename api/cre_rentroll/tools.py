@@ -742,9 +742,9 @@ def update_plan(tasks: str) -> str:
 
     WHEN NOT: After a successful vault/search/geocode hit just to mark
     [completed] — that is update_plan_status. Do not use this as the first tool
-    in a normal turn (create_plan first) — but in a PLANLESS turn (no
-    create_plan on the menu) this IS the escape hatch: call it with the new
-    numbered list to seed the checklist, then the extra work tool.
+    when several work tools are needed (create_plan first). If you already
+    called one work tool and now need a second, this IS the escape hatch:
+    call it with the new numbered list to seed the checklist, then that tool.
     Weather / identity / greetings / chitchat: no plan tools.
 
     What: `tasks` is a numbered checklist of new work (same shape as create_plan).
@@ -1216,50 +1216,19 @@ def ask_prediction_agent(horizon_months: int = 12, question: str = "") -> str:
 
 
 def _planless_guard(name: str, fn: Any) -> Any:
-    """Guard work tools for planless and planned turns.
+    """First work tool with no checklist is the model's choice.
 
-    Planless: only the routed work tool until update_plan seeds a checklist.
-    Planned: create_plan must produce a checklist before any work tool runs.
+    A different work tool before update_plan seeds a checklist is rejected.
     """
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> str:
-        from cre_rentroll.forward import CREATE_PLAN_TASKS_HINT
-
-        routed = turn_ctx.planless()
-        if (
-            routed
-            and name in WORK_TOOL_NAMES
-            and name != routed
-            and not turn_ctx.checklist()
-        ):
-            err = {
-                "ok": False,
-                "rejected": True,
-                "error": (
-                    f"Planless turn — this ask was routed to {routed} only. "
-                    f"{name} is extra work: call update_plan with the NEW "
-                    "numbered remaining list first, then this tool."
-                ),
-            }
-            turn_ctx.record(name, dict(kwargs), err)
-            return json.dumps(err)
-        if (
-            not routed
-            and name in WORK_TOOL_NAMES
-            and not turn_ctx.checklist()
-        ):
-            err = {
-                "ok": False,
-                "rejected": True,
-                "error": (
-                    f"No checklist yet — call create_plan first with `tasks` as a "
-                    f"numbered list of work tools, then {name}. "
-                    + CREATE_PLAN_TASKS_HINT
-                ),
-            }
-            turn_ctx.record(name, dict(kwargs), err)
-            return json.dumps(err)
+        if name in WORK_TOOL_NAMES and not turn_ctx.checklist():
+            blocked = turn_ctx.reject_extra_work_tool(name)
+            if blocked:
+                err = {"ok": False, "rejected": True, "error": blocked}
+                turn_ctx.record(name, dict(kwargs), err)
+                return json.dumps(err)
         return fn(*args, **kwargs)
 
     return wrapper

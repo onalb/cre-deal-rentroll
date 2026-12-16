@@ -229,12 +229,32 @@ def llm_plan() -> str | None:
 
 
 def set_planless(tool: str | None) -> None:
-    """Mark this turn planless: routed to the one named work tool."""
+    """Lock this turn to one work tool until update_plan seeds a checklist."""
     _planless.set(str(tool) if tool else None)
 
 
 def planless() -> str | None:
     return _planless.get()
+
+
+def reject_extra_work_tool(name: str) -> str | None:
+    """No checklist yet: the first work tool is the model's choice.
+
+    A different work tool before update_plan seeds a checklist is rejected.
+    """
+    if checklist():
+        return None
+    routed = planless()
+    if not routed:
+        set_planless(name)
+        return None
+    if name == routed:
+        return None
+    return (
+        f"This turn started with {routed} and no checklist. "
+        f"{name} is extra work: call update_plan with the NEW "
+        "numbered remaining list first, then this tool."
+    )
 
 
 def checklist() -> list[dict[str, str]]:

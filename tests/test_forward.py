@@ -142,16 +142,23 @@ def test_deal_call_rejects_create_plan_without_work_tool_tasks():
     assert turn_ctx.checklist() == []
 
 
-def test_deal_call_blocks_work_tool_before_checklist(monkeypatch):
+def test_deal_call_locks_first_work_tool_until_update_plan(monkeypatch):
     turn_ctx.reset_turn("ada")
+    calls: list[str] = []
 
-    def boom(*_a, **_k):
-        raise AssertionError("must not reach the gateway before create_plan")
+    def fake(name, arguments, timeout=180.0):
+        calls.append(name)
+        return json.dumps({"ok": True, "unit_count": 1})
 
-    monkeypatch.setattr("cre_rentroll.capabilities_client.call_deal_tool", boom)
+    monkeypatch.setattr("cre_rentroll.capabilities_client.call_deal_tool", fake)
     body = json.loads(deal_call("query_units", {}, [_units()]))
-    assert body["rejected"] is True
-    assert "create_plan" in body["error"]
+    assert body.get("rejected") is not True
+    assert calls == ["query_units"]
+    assert turn_ctx.planless() == "query_units"
+    blocked = json.loads(deal_call("web_search", {"query": "cap rates"}, [_units()]))
+    assert blocked["rejected"] is True
+    assert "update_plan" in blocked["error"]
+    assert calls == ["query_units"]
 
 
 def test_normalize_plan_tasks_strips_mcp_and_coerces_list():

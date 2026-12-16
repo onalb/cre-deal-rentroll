@@ -90,7 +90,7 @@ def test_gateway_list_is_the_base_menu_when_mcp_configured(monkeypatch):
     assert captured["inv"].tool_names == _GATEWAY_MENU
 
 
-def test_gateway_menu_keeps_planless_filtering(monkeypatch):
+def test_gateway_menu_keeps_create_plan_for_one_tool_asks(monkeypatch):
     monkeypatch.setenv("MCP_URL", "https://example.test/mcp")
     monkeypatch.setattr(
         "cre_rentroll.mcp_gateway.list_tool_specs",
@@ -103,17 +103,8 @@ def test_gateway_menu_keeps_planless_filtering(monkeypatch):
         run_task("tester", "whats the occupancy")
     finally:
         reset(token)
-    # Planless single-tool ask: create_plan / update_plan_status stay off the
-    # gateway menu; update_plan remains the escape hatch.
-    assert captured["inv"].tool_names == (
-        "parse_rent_roll_file",
-        "update_plan",
-        "reflection",
-        "query_units",
-        "compute_income",
-        "web_search",
-        "score_gcr",
-    )
+    # The model chooses plan versus one tool. create_plan stays on the menu.
+    assert captured["inv"].tool_names == _GATEWAY_MENU
 
 
 def test_no_tools_when_mcp_unset(monkeypatch):

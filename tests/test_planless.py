@@ -1,5 +1,5 @@
-"""Planless routing: single-tool asks skip create_plan; the guard blocks a
-second distinct work tool until update_plan seeds a checklist."""
+"""Keyword table for one-tool asks. The guard blocks a second distinct work
+tool until update_plan seeds a checklist. The model chooses plan versus planless."""
 
 from __future__ import annotations
 
@@ -119,38 +119,52 @@ def test_guard_allows_routed_tool_and_unblocks_after_seed():
     assert err.get("rejected") is not True
 
 
-def test_guard_blocks_work_tools_until_create_plan_on_planned_turn():
+def test_first_work_tool_locks_until_update_plan():
     turn_ctx.reset_turn("ada")
-    blocked = json.loads(TOOL_IMPLS["web_search"](query="cap rates"))
-    assert blocked["ok"] is False
-    assert blocked["rejected"] is True
-    assert "create_plan" in blocked["error"]
-    turn_ctx.set_checklist([{"text": "web_search", "status": "in_progress"}])
     with pytest.raises(RuntimeError) as exc:
         TOOL_IMPLS["web_search"](query="cap rates")
-    assert "Planless" not in str(exc.value)
     assert "No checklist yet" not in str(exc.value)
+    assert turn_ctx.planless() == "web_search"
+    blocked = json.loads(TOOL_IMPLS["query_units"]())
+    assert blocked["ok"] is False
+    assert blocked["rejected"] is True
+    assert "update_plan" in blocked["error"]
+    turn_ctx.set_checklist([{"text": "query_units", "status": "in_progress"}])
+    err = json.loads(TOOL_IMPLS["query_units"]())
+    assert err.get("rejected") is not True
 
 
-def test_harness_menu_drops_plan_tools_on_planless_turns():
+def test_prompt_lets_the_model_choose_plan_or_one_tool():
     from cre_rentroll.harness import session_prompt
     from cre_rentroll.agents import system_prompt, Inventory
 
-    prompt = session_prompt("whats the occupancy", planless="query_units")
-    assert "PLANLESS" in prompt
-    assert "first tool is always create_plan" not in prompt
-    planned = session_prompt("occupancy and income and cap", planless=None)
-    assert "first tool is always create_plan" in planned
+    prompt = session_prompt("whats the occupancy")
+    assert "you decide the first tool" in prompt.lower()
+    assert "do not call create_plan" in prompt.lower()
+    assert "several work tools" in prompt.lower()
+    assert "first tool is always create_plan" not in prompt.lower()
     oos = session_prompt("0", cre_ask=False)
-    assert "first tool is always create_plan" not in oos
+    assert "you decide the first tool" not in oos.lower()
 
-    planless_inv = Inventory("DealRentroll", ("update_plan", "reflection", "score_gcr", "query_units"), ())
-    text = system_prompt(planless_inv, "")
-    assert "planless" in text.lower()
+    full = system_prompt(
+        Inventory(
+            "DealRentroll",
+            ("create_plan", "update_plan", "score_gcr", "query_units"),
+            (),
+        ),
+        "",
+    )
+    assert "you decide this turn" in full.lower()
+    assert "do not call create_plan" in full.lower()
+    assert "several work tools" in full.lower()
+
+    no_create = Inventory("DealRentroll", ("update_plan", "reflection", "score_gcr", "query_units"), ())
+    text = system_prompt(no_create, "")
+    assert "create_plan is not on this menu" in text.lower()
     assert "first create_plan checklist" not in text
 
     oos_inv = Inventory("DealRentroll", (), ())
     oos_text = system_prompt(oos_inv, "")
-    assert "planless" not in oos_text.lower()
+    assert "you decide this turn" not in oos_text.lower()
     assert "always call create_plan" not in oos_text.lower()
     assert "own words" in oos_text.lower()

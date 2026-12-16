@@ -10,7 +10,7 @@ from cre_rentroll.settings import openai_api_key
 from cre_rentroll.eval_service import cited_locate_map_draft, format_eval_log, gate
 from cre_rentroll.ingest import ack_text, as_of_from_message, ingest_bytes
 from cre_rentroll.memory import facts_prompt, generate_from_roll
-from cre_rentroll.planless import single_tool_intent, this_roll_needs_file
+from cre_rentroll.planless import this_roll_needs_file
 from cre_rentroll.schemas import CanonicalRentRoll, ChatOutcome, EvalScores
 from cre_rentroll.present import (
     answer_prose,
@@ -91,7 +91,9 @@ _SESSION_FOLLOW = (
 
 _PLAN_MANDATE = (
     "In-scope (this property, the rent roll, the deal, or the area/market it sits in): "
-    "first tool is always create_plan. "
+    "you decide the first tool. If one work tool answers the whole last message, "
+    "call that work tool, then score_gcr — do not call create_plan. "
+    "If several work tools are needed, the first tool is create_plan. "
     "One numbered line per needed work tool — not per comma in the user sentence. "
     "A one-item list is fine when that one tool answers the whole last message "
     "(this-deal occupancy only → query_units; map-only → osm_geocode; definition of "
@@ -105,14 +107,8 @@ _PLAN_MANDATE = (
     "compute_cap_rate / compute_noi unless THIS last message asked. "
     "If you must call a work tool that is not on the checklist, update_plan with the missing items "
     "FIRST, then that tool. "
-)
-
-_PLANLESS_NOTE = (
-    "This turn is PLANLESS — Python routed this ask to exactly one work tool: "
-    "call that work tool directly, then score_gcr. No create_plan and no "
-    "update_plan_status (they are not on the menu). Only if you discover a "
-    "second, different work tool is needed: call update_plan with the NEW "
-    "numbered remaining list first, then that tool."
+    "A second, different work tool after you skipped create_plan: call update_plan "
+    "with the NEW numbered remaining list first, then that tool. "
 )
 
 
@@ -124,11 +120,11 @@ _OOS_FOLLOW = (
 )
 
 
-def _session_follow(planless: str | None = None, *, cre_ask: bool = True) -> str:
-    """The create_plan mandate is turn-scoped: planless turns get their own note."""
+def _session_follow(*, cre_ask: bool = True) -> str:
+    """In-scope turns tell the model to choose one work tool or create_plan."""
     if not cre_ask:
         return _OOS_FOLLOW
-    return _SESSION_FOLLOW + (_PLANLESS_NOTE if planless else _PLAN_MANDATE)
+    return _SESSION_FOLLOW + _PLAN_MANDATE
 
 
 def session_prompt(
@@ -144,7 +140,8 @@ def session_prompt(
     starts a new id. Newest prior turns are kept if the transcript would exceed the limit.
     The current user line is never dropped.
     """
-    current = f"User: {(message or '').strip()}\n\n{_session_follow(planless, cre_ask=cre_ask)}"
+    del planless
+    current = f"User: {(message or '').strip()}\n\n{_session_follow(cre_ask=cre_ask)}"
     prior: list[str] = []
     for row in history or []:
         role = str(row.get("role") or "").strip().lower()
@@ -394,22 +391,6 @@ def run_task(
             llm=True,
         )
         names = filter_tools_for_skills(names, skills)
-        single = single_tool_intent(
-            shown_user, has_vault=has_vault, predict_followup=predict_followup
-        )
-        if single:
-            # Planless turn: Python (not the model) routed this ask to one work
-            # tool. create_plan / update_plan_status leave the menu so the work
-            # tool runs first, then score_gcr. update_plan stays on the menu as
-            # the escape hatch if more work shows up mid-turn.
-            # If planless picked predict but the skill hop left it off, drop planless.
-            if single == "ask_prediction_agent" and "ask_prediction_agent" not in names:
-                single = None
-            if single:
-                names = tuple(
-                    n for n in names if n not in ("create_plan", "update_plan_status")
-                )
-                turn_ctx.set_planless(single)
         inv = Inventory(DEAL.name, names, skills, specs=gateway_specs)
     else:
         # Prompt-only OOS was ignored by ReAct (always create_plan / web_search).
@@ -421,11 +402,7 @@ def run_task(
     if not cre_ask:
         inventory_line = "no tools (non-CRE ask)"
     else:
-        plan_tool = turn_ctx.planless()
-        if plan_tool:
-            label = f"planless menu — {plan_tool} (single-tool ask, no create_plan)"
-        else:
-            label = "full tool menu (book, predict)" if predict_on else "full tool menu (book)"
+        label = "full tool menu (book, predict)" if predict_on else "full tool menu (book)"
         listed = ", ".join(inv.tool_names)
         inventory_line = f"{label}: {listed}" if listed else label
     emit(
@@ -454,9 +431,7 @@ def run_task(
         return outcome
 
     for book_inv, _sub in subgoals:
-        prompt = session_prompt(
-            llm_user, messages, planless=turn_ctx.planless(), cre_ask=cre_ask
-        )
+        prompt = session_prompt(llm_user, messages, cre_ask=cre_ask)
         try:
             # RUN Cycle Strands: STEP 3: Call the agent and return its draft text.
             draft = _invoke_react(book_inv, prompt, facts)
