@@ -22,7 +22,7 @@ assert.equal(abstract.label, "Abstract the roll");
 assert.match(abstract.prompt, /unit count/i);
 assert.match(abstract.prompt, /occupancy/i);
 assert.match(abstract.prompt, /vacant/i);
-assert.match(abstract.prompt, /in-place monthly income/i);
+assert.doesNotMatch(abstract.prompt, /in-place|income/i);
 assert.match(abstract.prompt, /average unit sqft/i);
 assert.match(abstract.prompt, /month-to-month/i);
 assert.doesNotMatch(abstract.prompt, /short bullet/i);

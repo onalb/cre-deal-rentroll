@@ -15,7 +15,7 @@ export const DEMO_CHIPS = [
     level: "easy",
     label: "Abstract the roll",
     prompt:
-      "What's the unit count, occupancy, in-place monthly income, vacant count, average unit sqft, and any month-to-month on this rent roll?",
+      "What's the unit count, occupancy, vacant count, average unit sqft, and any month-to-month on this rent roll?",
   },
   {
     id: "predict_occupancy_only",
