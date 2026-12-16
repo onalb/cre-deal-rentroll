@@ -25,22 +25,15 @@ export const DEMO_CHIPS = [
   },
   {
     id: "multi-1",
-    level: "medium",
+    level: "easy",
     label: "Multi-1",
     prompt:
-      "Where is this property? Can you put it on a map, and how many units are vacant, and what is occupancy?",
+      "What is in-place monthly income, and what would annualized NOI be if opex is 35% of EGI?",
   },
   {
     id: "multi-2",
     level: "medium",
     label: "Multi-2",
-    prompt:
-      "What is in-place monthly income, and what would annualized NOI be if opex is 35% of EGI?",
-  },
-  {
-    id: "multi-3",
-    level: "medium",
-    label: "Multi-3",
     prompt:
       "Put this property on a map, how many units are month-to-month, and what cap rate is implied at a $12M ask?",
   },
@@ -53,28 +46,14 @@ export const DEMO_CHIPS = [
   {
     id: "underwrite",
     level: "medium",
-    label: "Income vs ask",
+    label: "Income",
     prompt: "What's the annualized in-place income?",
   },
   {
-    id: "buy",
-    level: "hard",
-    label: "Should I buy?",
-    prompt: "Should I buy this, and what is it worth?",
-  },
-  {
-    id: "cap-rates",
-    level: "hard",
-    label: "Cap-rate news",
-    prompt:
-      "What are recent multifamily cap rates or sales in this property's metro?",
-  },
-  {
-    id: "predict",
-    level: "predict",
-    label: "Predict occupancy (full)",
-    prompt:
-      "Over the next 12 months, how many units expire or are MTM, what income is at risk, and what occupancy do you predict for {property_name}? Do not request a rent roll file.",
+    id: "definition",
+    level: "medium",
+    label: "What is a rent roll",
+    prompt: "What is a rent roll?",
   },
   {
     id: "weather",

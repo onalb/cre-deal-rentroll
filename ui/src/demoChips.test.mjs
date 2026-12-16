@@ -8,12 +8,9 @@ assert.deepEqual(ids, [
   "predict_occupancy_only",
   "multi-1",
   "multi-2",
-  "multi-3",
   "locate",
   "underwrite",
-  "buy",
-  "cap-rates",
-  "predict",
+  "definition",
   "weather",
 ]);
 
@@ -45,17 +42,26 @@ assert.match(agentsPy, /short bullet per asked item/);
 assert.match(abstractSkill, /short bullet per asked item/);
 assert.match(citationSkill, /short bullet per asked item/);
 
-const predict = DEMO_CHIPS.find((c) => c.id === "predict");
-assert.equal(predict.label, "Predict occupancy (full)");
-assert.equal(predict.level, "predict");
-assert.match(predict.prompt, /12 months/i);
-assert.match(predict.prompt, /occupancy/i);
-assert.match(predict.prompt, /expire|MTM/i);
-assert.match(predict.prompt, /income is at risk/i);
-assert.match(predict.prompt, /\{property_name\}/);
-assert.doesNotMatch(predict.prompt, /as of|\{as_of\}/i);
-assert.match(predict.prompt, /Do not request a rent roll file/i);
-assert.equal("searchFail" in predict, false);
+const multi1 = DEMO_CHIPS.find((c) => c.id === "multi-1");
+assert.equal(multi1.label, "Multi-1");
+assert.equal(multi1.level, "easy");
+assert.match(multi1.prompt, /in-place monthly income/i);
+assert.match(multi1.prompt, /NOI/i);
+
+const multi2 = DEMO_CHIPS.find((c) => c.id === "multi-2");
+assert.equal(multi2.label, "Multi-2");
+assert.equal(multi2.level, "medium");
+assert.match(multi2.prompt, /map/i);
+assert.match(multi2.prompt, /\$12M/);
+
+const income = DEMO_CHIPS.find((c) => c.id === "underwrite");
+assert.equal(income.label, "Income");
+assert.match(income.prompt, /annualized in-place income/i);
+
+const definition = DEMO_CHIPS.find((c) => c.id === "definition");
+assert.equal(definition.label, "What is a rent roll");
+assert.equal(definition.prompt, "What is a rent roll?");
+assert.doesNotMatch(definition.prompt, /occupancy|income|map|cap rate/i);
 
 const predictOnly = DEMO_CHIPS.find((c) => c.id === "predict_occupancy_only");
 assert.equal(predictOnly.label, "Predict occupancy");
@@ -73,10 +79,10 @@ assert.equal(
 );
 assert.equal("searchFail" in predictOnly, false);
 
-assert.notEqual(predict.label, predictOnly.label);
-
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-assert.match(css, /button\.chip-predict\s*\{\s*--chip:\s*#9a3b2f\s*;/);
+assert.match(css, /button\.chip-easy\s*\{\s*--chip:\s*#2f6b4f\s*;/);
+assert.match(css, /button\.chip-medium\s*\{\s*--chip:\s*#c4921a\s*;/);
 assert.match(css, /button\.chip-predict-ok\s*\{\s*--chip:\s*#2f6b4f\s*;/);
-assert.equal(`chip-${predict.level}`, "chip-predict");
+assert.equal(`chip-${multi1.level}`, "chip-easy");
+assert.equal(`chip-${multi2.level}`, "chip-medium");
 assert.equal(`chip-${predictOnly.level}`, "chip-predict-ok");
