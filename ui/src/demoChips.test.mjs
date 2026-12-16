@@ -4,6 +4,7 @@ import { DEMO_CHIPS, fillChipPrompt } from "./demoChips.js";
 
 const ids = DEMO_CHIPS.map((c) => c.id);
 assert.deepEqual(ids, [
+  "unit-count",
   "abstract",
   "predict_occupancy_only",
   "multi-1",
@@ -14,6 +15,13 @@ assert.deepEqual(ids, [
   "area-value",
   "weather",
 ]);
+
+const unitCount = DEMO_CHIPS.find((c) => c.id === "unit-count");
+assert.equal(DEMO_CHIPS[0], unitCount);
+assert.equal(unitCount.label, "What's the unit count");
+assert.equal(unitCount.level, "easy");
+assert.equal(unitCount.prompt, "What's the unit count?");
+assert.equal(`chip-${unitCount.level}`, "chip-easy");
 
 const abstract = DEMO_CHIPS.find((c) => c.id === "abstract");
 assert.equal(abstract.label, "Abstract the roll");

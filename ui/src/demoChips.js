@@ -11,6 +11,12 @@ export function fillChipPrompt(prompt, vault) {
 
 export const DEMO_CHIPS = [
   {
+    id: "unit-count",
+    level: "easy",
+    label: "What's the unit count",
+    prompt: "What's the unit count?",
+  },
+  {
     id: "abstract",
     level: "easy",
     label: "Abstract the roll",
