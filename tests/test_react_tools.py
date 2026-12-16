@@ -1119,7 +1119,7 @@ def test_rent_roll_definition_prompt_does_not_always_plan_multi3():
         assert "only if this last message" in blob or "if this last message needs map" in blob
         assert "never copy that three-item list" in blob
         assert "map+mtm+cap needs osm_geocode" not in blob
-        assert "definition of a rent roll" in blob
+        assert "definition of a cre term" in blob
         assert "web_search" in blob
     assert "do not re-run earlier" in follow
     assert "what's a rent roll?" in follow

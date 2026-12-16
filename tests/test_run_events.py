@@ -824,6 +824,10 @@ def test_harness_mocked_agent_judge_count_and_tags(monkeypatch):
         reset(token)
 
     msgs = [row["message"] for row in seen]
+    assert any(
+        row["step"] == "query" and row["message"] == "What is occupancy and in-place income?"
+        for row in seen
+    )
     assert not any(row["step"] == "scope" for row in seen)
     assert not any("in-loop (ReAct prompt)" in m for m in msgs)
     assert not any("This is a rent-roll abstract question" in m for m in msgs)

@@ -96,8 +96,8 @@ _PLAN_MANDATE = (
     "If several work tools are needed, the first tool is create_plan. "
     "One numbered line per needed work tool — not per comma in the user sentence. "
     "A one-item list is fine when that one tool answers the whole last message "
-    "(this-deal occupancy only → query_units; map-only → osm_geocode; definition of "
-    "a rent roll → web_search; average property "
+    "(this-deal occupancy only → query_units; map-only → osm_geocode; a definition of "
+    "a CRE term → web_search; average property "
     "value in that area / metro / comps / "
     "area/market facts → web_search; zip/city in the message is enough; in that area "
     "uses last geocode/address_hint; one web_search). "
@@ -275,6 +275,9 @@ def run_task(
     turn_ctx.set_run_id(run_id)
     turn_ctx.set_ack_prefix(ack_prefix)
     emit_versions()
+    asked_line = " ".join(shown_user.split())
+    if asked_line:
+        emit("query", asked_line)
     asked = as_of_from_message(shown_user)
     turn_ctx.set_asked_as_of(asked)
     turn_ctx.set_eval_query(shown_user)

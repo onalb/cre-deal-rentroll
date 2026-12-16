@@ -670,8 +670,8 @@ def create_plan(tasks: str) -> str:
     / web_search news / CRE definitions). Call ONCE. One numbered line per needed
     work tool — not per comma in the user sentence. A one-item checklist is fine
     when that one tool answers the whole last message (this-deal occupancy only →
-    query_units; map-only → osm_geocode; vacant-only → query_units; definition of
-    a rent roll → web_search; average property value in that area / metro / comps / area/market
+    query_units; map-only → osm_geocode; vacant-only → query_units; a definition of
+    a CRE term → web_search; average property value in that area / metro / comps / area/market
     facts → web_search; zip/city in the message is enough; in that area uses last
     geocode/address_hint; one web_search). Only if THIS last message asks for
     map AND month-to-month AND cap: list osm_geocode, query_units, and

@@ -808,7 +808,7 @@ def test_judge_prompt_percent_vs_fraction_and_vacant_only():
     assert "identity" in JUDGE_SYS.lower()
     assert "rent-roll-only refuse" in JUDGE_SYS.lower()
     assert "conceptual" in JUDGE_SYS.lower()
-    assert "what is a rent roll" in JUDGE_SYS.lower()
+    assert "what a term means" in JUDGE_SYS.lower()
     assert "average property value" in JUDGE_SYS.lower()
     assert "listing" in JUDGE_SYS.lower()
     assert "off-topic" in JUDGE_SYS.lower()

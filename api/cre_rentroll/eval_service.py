@@ -95,7 +95,7 @@ _CRE_HINTS = (
     "noi_",
     "unavailable",
 )
-# Definitional CRE (what is a rent roll) vs this-deal figures (occupancy %, income).
+# Definitional CRE (what a term means) vs this-deal figures (occupancy %, income).
 _DEFINITIONAL = re.compile(
     r"(?i)\b(?:what(?:'s| is| are)\s+(?:a |an |the )?|define|explain|"
     r"meaning of|definition of)\b"
@@ -313,7 +313,7 @@ def has_cre_payload(
 ) -> bool:
     """True when the draft has CRE JSON/prose to judge — empty is not a payload.
 
-    Conceptual CRE asks (what is a rent roll) need an explanation, not occupancy %
+    Conceptual CRE asks (what a term means) need an explanation, not occupancy %
     or income. Area/market facts (demographics, hazards, comps) need a cited figure
     or search hits — not occupancy/units/this-roll JSON. Numeric occupancy-on-this-roll
     still needs vault JSON keys or cited numbers. A vacancy-agent reply
@@ -740,7 +740,7 @@ R (relevance): Is the answer on-topic for this user question? High if it address
 
 G (groundedness): Are numeric and factual claims supported by VAULT / tools / FACT# / RollAbstract numbers, or by arithmetic from those plus rents the USER stated in QUERY?
 - Identity, greetings, weather, or other non-deal chat: the rent-roll-only refuse is grounded. Do not low-G it for omitting vault numbers.
-- Conceptual / definitional CRE (what is a rent roll, occupancy, NOI): an on-topic explanation grounded in search hits / FACT# / tools is grounded. Do not low-G for omitting occupancy %, income, unit counts, or other vault numbers when the user did not ask for this deal's figures.
+- Conceptual / definitional CRE (what a term means, or how a metric is calculated): an on-topic explanation grounded in search hits / FACT# / tools is grounded. Do not low-G for omitting occupancy %, income, unit counts, or other vault numbers when the user did not ask for this deal's figures.
 - Area/market facts (demographics, hazards, comps, average property value): a cited figure and search-hit / FACT# / tool citations are grounded. Do not low-G or G=1 "not a rent-roll question" for omitting occupancy %, income, unit counts, or this-roll vault numbers. Do not require occupancy numbers.
 - Locate / map / last-pin country or place correction: a cited osm_geocode / search-hit / FACT# street (display_name, lat, lon) is grounded. Do not low-G or G=1 "not a rent-roll question" / off-topic for omitting occupancy %, income, unit counts, or this-roll occupancy payload. Do not require occupancy numbers.
 - Vacancy-agent quote (last ask_prediction_agent): quoting that tool reply is grounded, whether it is a predicted rate or a clarifying question / user instruction. Do not low-G for omitting occupancy_pct / in_place_monthly. Do not treat query_units occupancy as the required grounding. Do not judge a predicted rate against this-roll occupancy_pct.
