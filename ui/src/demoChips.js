@@ -51,9 +51,15 @@ export const DEMO_CHIPS = [
   },
   {
     id: "definition",
-    level: "medium",
+    level: "easy",
     label: "What is a rent roll",
     prompt: "What is a rent roll?",
+  },
+  {
+    id: "area-value",
+    level: "medium",
+    label: "Area value",
+    prompt: "What's the average property value in that area?",
   },
   {
     id: "weather",

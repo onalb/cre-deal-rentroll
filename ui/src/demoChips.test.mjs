@@ -11,6 +11,7 @@ assert.deepEqual(ids, [
   "locate",
   "underwrite",
   "definition",
+  "area-value",
   "weather",
 ]);
 
@@ -60,8 +61,14 @@ assert.match(income.prompt, /annualized in-place income/i);
 
 const definition = DEMO_CHIPS.find((c) => c.id === "definition");
 assert.equal(definition.label, "What is a rent roll");
+assert.equal(definition.level, "easy");
 assert.equal(definition.prompt, "What is a rent roll?");
 assert.doesNotMatch(definition.prompt, /occupancy|income|map|cap rate/i);
+
+const areaValue = DEMO_CHIPS.find((c) => c.id === "area-value");
+assert.equal(areaValue.label, "Area value");
+assert.equal(areaValue.level, "medium");
+assert.equal(areaValue.prompt, "What's the average property value in that area?");
 
 const predictOnly = DEMO_CHIPS.find((c) => c.id === "predict_occupancy_only");
 assert.equal(predictOnly.label, "Predict occupancy");
@@ -83,6 +90,7 @@ const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 assert.match(css, /button\.chip-easy\s*\{\s*--chip:\s*#2f6b4f\s*;/);
 assert.match(css, /button\.chip-medium\s*\{\s*--chip:\s*#c4921a\s*;/);
 assert.match(css, /button\.chip-predict-ok\s*\{\s*--chip:\s*#2f6b4f\s*;/);
+assert.equal(`chip-${definition.level}`, "chip-easy");
 assert.equal(`chip-${multi1.level}`, "chip-easy");
 assert.equal(`chip-${multi2.level}`, "chip-medium");
 assert.equal(`chip-${predictOnly.level}`, "chip-predict-ok");
