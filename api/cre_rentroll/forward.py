@@ -180,8 +180,11 @@ def _work_state(specs: list[dict[str, Any]], calling: str) -> dict[str, Any]:
             elif name in plan:
                 repeated = False
             continue
-        last_tool = name
         result = row.get("result")
+        # A harness refusal (lock, off-ask, off-list) is not a vault failure.
+        if isinstance(result, dict) and result.get("rejected"):
+            continue
+        last_tool = name
         ok = not (isinstance(result, dict) and result.get("ok") is False)
         last_status = "ok" if ok else "error"
         repeated = False

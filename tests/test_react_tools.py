@@ -215,6 +215,33 @@ def test_update_plan_status_infers_completed_when_untagged_after_work():
     assert checklist()[0]["status"] == "completed"
 
 
+def test_lock_refusal_stays_pending_on_the_checklist():
+    reset_turn("tester")
+    create_plan("1. [completed] osm_geocode\n2. [pending] query_units")
+    record("osm_geocode", {}, {"ok": True, "label": "Las Vegas"})
+    record(
+        "query_units",
+        {},
+        {"ok": False, "rejected": True, "error": "extra work"},
+    )
+    out = update_plan_status(
+        "1. [completed] osm_geocode\n2. [pending] query_units"
+    )
+    statuses = {it["text"]: it["status"] for it in checklist()}
+    assert statuses["osm_geocode"] == "completed"
+    assert statuses["query_units"] == "pending"
+    assert "tool error" not in out.lower()
+
+
+def test_real_tool_error_still_marks_the_row_incomplete():
+    reset_turn("tester")
+    create_plan("1. [pending] compute_noi")
+    record("compute_noi", {}, {"ok": False, "error": "no opex"})
+    out = update_plan_status("1. [pending] compute_noi")
+    assert checklist()[0]["status"] == "incomplete"
+    assert "tool error" in out.lower()
+
+
 def test_update_plan_status_infers_next_in_progress_for_untagged_list():
     reset_turn("tester")
     create_plan("1. [in_progress] query_units\n2. [pending] compute_income")

@@ -360,6 +360,8 @@ def _work_tools_ran_error() -> set[str]:
         if name not in WORK_TOOL_NAMES:
             continue
         result = row.get("result")
+        if isinstance(result, dict) and result.get("rejected"):
+            continue
         if isinstance(result, dict) and result.get("ok") is False:
             names.add(name)
     return names
@@ -528,8 +530,10 @@ def _last_work_observation() -> tuple[str, str]:
         name = str(row.get("name") or "")
         if name not in WORK_TOOL_NAMES:
             continue
-        tool = name
         result = row.get("result")
+        if isinstance(result, dict) and result.get("rejected"):
+            continue
+        tool = name
         if isinstance(result, dict) and result.get("ok") is False:
             status = "error"
         else:

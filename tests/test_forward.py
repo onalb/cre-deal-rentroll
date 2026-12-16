@@ -142,6 +142,63 @@ def test_deal_call_rejects_create_plan_without_work_tool_tasks():
     assert turn_ctx.checklist() == []
 
 
+def _status_tool() -> dict:
+    return {
+        "name": "update_plan_status",
+        "description": "Apply checklist statuses.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "tasks": {"type": "string"},
+                "checklist": {"type": "array"},
+                "last_work_tool": {"type": "string"},
+                "last_work_status": {"type": "string"},
+                "ran_ok": {"type": "array"},
+                "ran_error": {"type": "array"},
+                "status_since_work": {"type": "boolean"},
+            },
+            "required": ["tasks"],
+        },
+    }
+
+
+def test_deal_call_omits_a_lock_refusal_from_ran_error(monkeypatch):
+    import cre_rentroll.capabilities_client as client
+
+    captured: dict = {}
+    real = client.call_deal_tool
+
+    def spy(name, arguments, timeout=180.0):
+        if name == "update_plan_status":
+            captured.update(arguments)
+        return real(name, arguments, timeout=timeout)
+
+    monkeypatch.setattr("cre_rentroll.capabilities_client.call_deal_tool", spy)
+    turn_ctx.reset_turn("ada")
+    turn_ctx.set_planless("osm_geocode")
+    turn_ctx.record("osm_geocode", {}, {"ok": True, "label": "Las Vegas"})
+    specs = [_units(), _status_tool()]
+    blocked = json.loads(deal_call("query_units", {}, specs))
+    assert blocked["rejected"] is True
+    turn_ctx.set_checklist(
+        [
+            {"text": "osm_geocode", "status": "completed"},
+            {"text": "query_units", "status": "pending"},
+        ]
+    )
+    deal_call(
+        "update_plan_status",
+        {"tasks": "1. [completed] osm_geocode\n2. [pending] query_units"},
+        specs,
+    )
+    assert "query_units" not in captured["ran_error"]
+    assert captured["ran_ok"] == ["osm_geocode"]
+    assert captured["last_work_tool"] == "osm_geocode"
+    assert captured["last_work_status"] == "ok"
+    statuses = {row["text"]: row["status"] for row in turn_ctx.checklist()}
+    assert statuses["query_units"] == "pending"
+
+
 def test_deal_call_locks_first_work_tool_until_update_plan(monkeypatch):
     turn_ctx.reset_turn("ada")
     calls: list[str] = []
