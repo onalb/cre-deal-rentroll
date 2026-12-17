@@ -534,20 +534,24 @@ export default function App() {
 
         <hr className="split" />
 
-        <div className="chips" aria-label="Demo questions">
-          {DEMO_CHIPS.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              className={`chip chip-${chip.level}${chipId === chip.id ? " on" : ""}`}
-              disabled={busy}
-              aria-pressed={chipId === chip.id}
-              onClick={() => fillChip(chip)}
-              title={chip.prompt}
-            >
-              <span className="chip-dot" aria-hidden="true" />
-              {chip.label}
-            </button>
+        <div className="chip-rows" aria-label="Demo questions">
+          {[1, 2].map((line) => (
+            <div className="chips" key={line}>
+              {DEMO_CHIPS.filter((chip) => chip.line === line).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  className={`chip chip-${chip.level}${chipId === chip.id ? " on" : ""}`}
+                  disabled={busy}
+                  aria-pressed={chipId === chip.id}
+                  onClick={() => fillChip(chip)}
+                  title={chip.prompt}
+                >
+                  <span className="chip-dot" aria-hidden="true" />
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
 
