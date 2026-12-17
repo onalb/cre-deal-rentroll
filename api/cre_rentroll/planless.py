@@ -1,4 +1,4 @@
-"""Keyword table for one-tool asks. The model decides plan versus planless.
+"""Keyword table for one-tool asks, and the shared work-tool gate.
 
 The harness no longer strips create_plan from the menu. single_tool_intent
 remains the keyword table (tests and callers). is_current_book still marks
@@ -11,6 +11,10 @@ is absent, not because the ask lists several this-roll figures with "and":
 - plan/variant reply after the predictor asked which group → ask_prediction_agent
 - current rent-roll vacancy, occupancy, or income stays query_units even if that reply is still pending
 - vault-empty this-roll occupancy/income asks → need-file (no tools, no plan)
+
+reject_unplanned_work_tool is the one gate for a work tool with no checklist.
+A one-tool ask may start with that tool. A question that needs several work
+tools is rejected until create_plan, and that rejection does not lock the turn.
 """
 
 from __future__ import annotations
@@ -216,6 +220,121 @@ def drop_unasked_carryover(text: str, message: str) -> str:
         if piece.strip() and not _CAP_LINE_RE.search(piece):
             kept.append(piece.strip())
     return "\n".join(kept).strip()
+
+
+# Tools the category table can authorize. Unknown names are not counted:
+# _message_asks_for returns True for anything it does not recognize.
+_CATEGORY_WORK_TOOLS = (
+    "query_units",
+    "compute_income",
+    "compute_noi",
+    "compute_cap_rate",
+    "osm_geocode",
+    "web_search",
+    "ask_prediction_agent",
+    "publish_memo",
+)
+
+
+def asked_work_tools(message: str, *, predict_followup: bool = False) -> list[str]:
+    """Work tools the last message would let through off_ask_work_tool.
+
+    An empty message authorizes nothing here. off_ask_work_tool itself
+    declines to reject an empty message, which would otherwise look like
+    every tool was asked.
+    """
+    text = (message or "").strip()
+    if not text:
+        return []
+    return [
+        name
+        for name in _CATEGORY_WORK_TOOLS
+        if off_ask_work_tool(name, text, predict_followup=predict_followup) is None
+    ]
+
+
+def needs_create_plan_first(
+    message: str,
+    *,
+    has_vault: bool,
+    predict_followup: bool = False,
+) -> bool:
+    """True when the checklist is empty and the first call must be create_plan.
+
+    One-tool asks stay planless. Idle chat, an empty message, and a
+    vault-empty this-roll ask (the need-file reply) do not require a plan.
+    """
+    text = (message or "").strip()
+    if not text:
+        return False
+    if this_roll_needs_file(text, has_vault=has_vault):
+        return False
+    if single_tool_intent(text, has_vault=has_vault, predict_followup=predict_followup):
+        return False
+    return len(asked_work_tools(text, predict_followup=predict_followup)) >= 2
+
+
+def _session_has_vault() -> bool:
+    from cre_rentroll import turn_ctx
+    from cre_rentroll.vault import load_roll
+
+    user = turn_ctx.username() or ""
+    if not user:
+        return False
+    try:
+        return load_roll(user) is not None
+    except Exception:
+        return False
+
+
+def _predict_followup(message: str) -> bool:
+    from cre_rentroll import turn_ctx
+    from cre_rentroll.predict_followup import (
+        is_followup_reply,
+        session_awaiting_followup,
+    )
+
+    return bool(
+        session_awaiting_followup(turn_ctx.username() or "")
+        and is_followup_reply(message)
+    )
+
+
+def create_plan_first_error(name: str) -> str:
+    """Rejection when a multi-tool question starts with a work tool."""
+    return (
+        f"{name} cannot run yet. There is no checklist and this question "
+        "needs several work tools. Call create_plan first with the full "
+        "numbered list of needed work tools. Do not start with a calculator. "
+        "Do not call update_plan."
+    )
+
+
+def reject_unplanned_work_tool(name: str) -> str | None:
+    """Shared gate for tools._planless_guard and forward.deal_call.
+
+    No checklist and several work tools: reject this call and do not lock
+    the turn. A one-tool ask keeps today's planless path (the first work
+    tool runs; a different one waits for update_plan). Off-ask tools are
+    still rejected. A checklist already in place is left to the checklist
+    runtime after the off-ask check.
+    """
+    from cre_rentroll import turn_ctx
+
+    message = turn_ctx.eval_query() or ""
+    follow = _predict_followup(message)
+    if not turn_ctx.checklist() and needs_create_plan_first(
+        message,
+        has_vault=_session_has_vault(),
+        predict_followup=follow,
+    ):
+        return create_plan_first_error(name)
+    off_ask = off_ask_work_tool(name, message, predict_followup=follow)
+    if off_ask:
+        return off_ask
+    if turn_ctx.checklist():
+        return None
+    return turn_ctx.reject_extra_work_tool(name)
 
 
 def this_roll_needs_file(message: str, *, has_vault: bool) -> bool:

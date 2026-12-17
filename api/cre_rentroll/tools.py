@@ -1220,35 +1220,19 @@ def ask_prediction_agent(horizon_months: int = 12, question: str = "") -> str:
 
 
 def _planless_guard(name: str, fn: Any) -> Any:
-    """First work tool with no checklist is the model's choice.
+    """One-tool asks may start on that work tool. Several work tools cannot.
 
-    A different work tool before update_plan seeds a checklist is rejected.
+    reject_unplanned_work_tool is the same gate AgentCore deal_call uses.
+    A multi-tool rejection does not lock the turn. A different second tool
+    on a one-tool ask still waits for update_plan.
     """
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> str:
         if name in WORK_TOOL_NAMES:
-            from cre_rentroll.planless import off_ask_work_tool
-            from cre_rentroll.predict_followup import (
-                is_followup_reply,
-                session_awaiting_followup,
-            )
+            from cre_rentroll.planless import reject_unplanned_work_tool
 
-            follow = bool(
-                session_awaiting_followup(turn_ctx.username() or "")
-                and is_followup_reply(turn_ctx.eval_query() or "")
-            )
-            off_ask = off_ask_work_tool(
-                name,
-                turn_ctx.eval_query() or "",
-                predict_followup=follow,
-            )
-            if off_ask:
-                err = {"ok": False, "rejected": True, "error": off_ask}
-                turn_ctx.record(name, dict(kwargs), err)
-                return json.dumps(err)
-        if name in WORK_TOOL_NAMES and not turn_ctx.checklist():
-            blocked = turn_ctx.reject_extra_work_tool(name)
+            blocked = reject_unplanned_work_tool(name)
             if blocked:
                 err = {"ok": False, "rejected": True, "error": blocked}
                 turn_ctx.record(name, dict(kwargs), err)

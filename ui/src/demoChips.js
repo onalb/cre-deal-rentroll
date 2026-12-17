@@ -14,7 +14,7 @@ export const DEMO_CHIPS = [
     id: "unit-count",
     line: 1,
     level: "easy",
-    label: "planless",
+    label: "Planless",
     prompt: "What's the unit count?",
   },
   {

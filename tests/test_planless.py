@@ -1,5 +1,6 @@
-"""Keyword table for one-tool asks. The guard blocks a second distinct work
-tool until update_plan seeds a checklist. The model chooses plan versus planless."""
+"""Keyword table for one-tool asks. A one-tool ask may start on that work
+tool. A question that needs several work tools is rejected until create_plan,
+and that rejection does not lock the turn."""
 
 from __future__ import annotations
 
@@ -7,14 +8,62 @@ import json
 
 import pytest
 
-from cre_rentroll import turn_ctx
+from cre_rentroll import turn_ctx, vault
+from cre_rentroll.forward import deal_call
 from cre_rentroll.planless import (
+    create_plan_first_error,
     drop_unasked_carryover,
+    needs_create_plan_first,
     off_ask_work_tool,
     single_tool_intent,
     this_roll_needs_file,
 )
+from cre_rentroll.schemas import CanonicalRentRoll, UnitRow
 from cre_rentroll.tools import TOOL_IMPLS
+
+_FOUR_TOOL = (
+    "Give me the average unit size, the in-place monthly income, "
+    "NOI with $400,000 of annual operating expenses, and the implied cap rate "
+    "at a $12,000,000 ask."
+)
+_MAP_MTM_CAP = (
+    "Where is this property? Can you put it on a map, "
+    "how many units are month-to-month, and what cap rate at a $12M ask?"
+)
+_PLAN_FIRST = "Call create_plan first with the full numbered list"
+
+
+def _work_spec(name: str) -> dict:
+    return {
+        "name": name,
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+        },
+    }
+
+
+def _with_roll(message: str) -> None:
+    turn_ctx.reset_turn("ada")
+    turn_ctx.set_chat_session("visit-plan-gate")
+    turn_ctx.set_eval_query(message)
+    vault.save_roll(
+        "ada",
+        CanonicalRentRoll(
+            property_name="Bay View",
+            as_of="2021-09-30",
+            layout="one_row",
+            units=[
+                UnitRow(
+                    unit_id="1",
+                    occupancy="Occupied",
+                    in_place_rent=1000,
+                    sqft=400,
+                    mtm=True,
+                )
+            ],
+        ),
+    )
 
 
 def test_single_tool_routing_table():
@@ -220,3 +269,86 @@ def test_prompt_lets_the_model_choose_plan_or_one_tool():
     assert "you decide this turn" not in oos_text.lower()
     assert "always call create_plan" not in oos_text.lower()
     assert "own words" in oos_text.lower()
+
+
+def _assert_create_plan_first(body: dict, name: str) -> None:
+    assert body["ok"] is False
+    assert body["rejected"] is True
+    assert body["error"] == create_plan_first_error(name)
+    assert _PLAN_FIRST in body["error"]
+    assert "Do not start with a calculator." in body["error"]
+    assert "Do not call update_plan." in body["error"]
+    assert "update_plan with" not in body["error"]
+    assert turn_ctx.planless() is None
+    assert turn_ctx.checklist() == []
+
+
+def test_four_tool_question_rejects_compute_income_before_plan():
+    _with_roll(_FOUR_TOOL)
+    assert single_tool_intent(_FOUR_TOOL, has_vault=True) is None
+    assert needs_create_plan_first(_FOUR_TOOL, has_vault=True) is True
+    blocked = json.loads(TOOL_IMPLS["compute_income"]())
+    _assert_create_plan_first(blocked, "compute_income")
+    again = json.loads(TOOL_IMPLS["compute_cap_rate"](ask_price=12_000_000))
+    _assert_create_plan_first(again, "compute_cap_rate")
+
+    _with_roll(_FOUR_TOOL)
+    forwarded = json.loads(deal_call("compute_income", {}, [_work_spec("compute_income")]))
+    _assert_create_plan_first(forwarded, "compute_income")
+
+
+def test_unit_count_stays_planless():
+    message = "What's the unit count?"
+    _with_roll(message)
+    assert single_tool_intent(message, has_vault=True) == "query_units"
+    assert needs_create_plan_first(message, has_vault=True) is False
+    local = json.loads(TOOL_IMPLS["query_units"]())
+    assert local.get("rejected") is not True
+    assert "create_plan first" not in str(local.get("error") or "")
+    assert turn_ctx.planless() == "query_units"
+
+    _with_roll(message)
+    forwarded = json.loads(deal_call("query_units", {}, [_work_spec("query_units")]))
+    assert forwarded.get("rejected") is not True
+    assert "create_plan first" not in str(forwarded.get("error") or "")
+    assert turn_ctx.planless() == "query_units"
+
+
+def test_map_mtm_cap_rejects_geocode_before_plan():
+    _with_roll(_MAP_MTM_CAP)
+    assert single_tool_intent(_MAP_MTM_CAP, has_vault=True) is None
+    assert needs_create_plan_first(_MAP_MTM_CAP, has_vault=True) is True
+    blocked = json.loads(TOOL_IMPLS["osm_geocode"](query="Bay View"))
+    _assert_create_plan_first(blocked, "osm_geocode")
+
+    _with_roll(_MAP_MTM_CAP)
+    forwarded = json.loads(
+        deal_call("osm_geocode", {"query": "Bay View"}, [_work_spec("osm_geocode")])
+    )
+    _assert_create_plan_first(forwarded, "osm_geocode")
+
+
+def test_need_file_idle_and_empty_do_not_require_create_plan():
+    headline = (
+        "What's the unit count, occupancy, in-place monthly income, "
+        "vacant count, average unit sqft, and any month-to-month on this rent roll?"
+    )
+    assert needs_create_plan_first(headline, has_vault=False) is False
+    assert needs_create_plan_first("whats the occupancy", has_vault=False) is False
+    assert needs_create_plan_first("how are you", has_vault=True) is False
+    assert needs_create_plan_first("", has_vault=True) is False
+    assert needs_create_plan_first("What's the unit count?", has_vault=True) is False
+
+    turn_ctx.reset_turn("ada")
+    turn_ctx.set_eval_query("whats the occupancy")
+    allowed = json.loads(TOOL_IMPLS["query_units"]())
+    assert allowed.get("rejected") is not True
+    assert turn_ctx.planless() == "query_units"
+
+    turn_ctx.reset_turn("ada")
+    turn_ctx.set_eval_query("how are you")
+    idle = json.loads(TOOL_IMPLS["query_units"]())
+    assert idle["rejected"] is True
+    assert "did not ask" in idle["error"]
+    assert "create_plan first" not in idle["error"]
+    assert turn_ctx.planless() is None

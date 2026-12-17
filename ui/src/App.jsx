@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { version as uiVersion } from "../package.json";
 import { compactRunLog } from "./compactRunLog";
 import { DEMO_CHIPS, fillChipPrompt } from "./demoChips";
@@ -536,7 +536,9 @@ export default function App() {
 
         <div className="chip-rows" aria-label="Demo questions">
           {[1, 2].map((line) => (
-            <div className="chips" key={line}>
+            <Fragment key={line}>
+              {line === 2 ? <hr className="chip-row-split" /> : null}
+              <div className="chips">
               {DEMO_CHIPS.filter((chip) => chip.line === line).map((chip) => (
                 <button
                   key={chip.id}
@@ -551,7 +553,8 @@ export default function App() {
                   {chip.label}
                 </button>
               ))}
-            </div>
+              </div>
+            </Fragment>
           ))}
         </div>
 
