@@ -395,6 +395,11 @@ def run_task(
             llm=True,
         )
         names = filter_tools_for_skills(names, skills)
+        if predict_followup:
+            from cre_rentroll.planless import without_create_plan
+
+            names = tuple(without_create_plan(names))
+            gateway_specs = tuple(without_create_plan(gateway_specs))
         inv = Inventory(DEAL.name, names, skills, specs=gateway_specs)
     else:
         # Prompt-only OOS was ignored by ReAct (always create_plan / web_search).

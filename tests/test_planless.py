@@ -10,13 +10,16 @@ import pytest
 
 from cre_rentroll import turn_ctx, vault
 from cre_rentroll.forward import deal_call
+from cre_rentroll.agents import _run_openai_tools_loop, _wrap_completions_create
 from cre_rentroll.planless import (
     create_plan_first_error,
     drop_unasked_carryover,
+    model_tool_menu,
     needs_create_plan_first,
     off_ask_work_tool,
     single_tool_intent,
     this_roll_needs_file,
+    work_tools_wait_for_plan,
 )
 from cre_rentroll.schemas import CanonicalRentRoll, UnitRow
 from cre_rentroll.tools import TOOL_IMPLS
@@ -352,3 +355,238 @@ def test_need_file_idle_and_empty_do_not_require_create_plan():
     assert "did not ask" in idle["error"]
     assert "create_plan first" not in idle["error"]
     assert turn_ctx.planless() is None
+
+
+_MENU_NAMES = (
+    "create_plan",
+    "update_plan",
+    "score_gcr",
+    "query_units",
+    "compute_income",
+    "compute_noi",
+    "compute_cap_rate",
+    "osm_geocode",
+    "web_search",
+    "ask_prediction_agent",
+    "publish_memo",
+)
+
+
+def _openai_menu() -> list[dict]:
+    return [
+        {
+            "type": "function",
+            "function": {"name": name, "parameters": {"type": "object", "properties": {}}},
+        }
+        for name in _MENU_NAMES
+    ]
+
+
+def _fn_names(menu: list) -> list[str]:
+    return [item["function"]["name"] for item in menu]
+
+
+def test_four_tool_question_menu_is_create_plan_without_work_tools():
+    _with_roll(_FOUR_TOOL)
+    assert work_tools_wait_for_plan() is True
+    names = _fn_names(model_tool_menu(_openai_menu()))
+    assert "create_plan" in names
+    assert "update_plan" in names
+    assert "score_gcr" in names
+    for hidden in (
+        "query_units",
+        "compute_income",
+        "compute_noi",
+        "compute_cap_rate",
+        "osm_geocode",
+        "web_search",
+        "ask_prediction_agent",
+        "publish_memo",
+    ):
+        assert hidden not in names
+
+    gateway = [{"name": "create_plan", "description": "plan"}, {"name": "compute_income"}]
+    gateway_names = [item["name"] for item in model_tool_menu(gateway)]
+    assert gateway_names == ["create_plan"]
+
+
+def test_predict_plan_reply_menu_omits_create_plan():
+    from cre_rentroll.predict_followup import note_awaiting_followup, reset_predict_state
+
+    reset_predict_state()
+    try:
+        for reply in ("0", "Plan A"):
+            turn_ctx.reset_turn("ada")
+            turn_ctx.set_eval_query(reply)
+            note_awaiting_followup("ada", True)
+            names = _fn_names(model_tool_menu(_openai_menu()))
+            assert "create_plan" not in names
+            assert "ask_prediction_agent" in names
+            assert "query_units" in names
+    finally:
+        reset_predict_state()
+
+
+def test_unit_count_menu_keeps_query_units():
+    message = "What's the unit count?"
+    _with_roll(message)
+    assert needs_create_plan_first(message, has_vault=True) is False
+    assert work_tools_wait_for_plan() is False
+    names = _fn_names(model_tool_menu(_openai_menu()))
+    assert "query_units" in names
+    assert "compute_income" in names
+    assert "create_plan" in names
+
+
+def test_checklist_puts_compute_income_back_on_the_four_tool_menu():
+    _with_roll(_FOUR_TOOL)
+    assert "compute_income" not in _fn_names(model_tool_menu(_openai_menu()))
+    turn_ctx.set_checklist([{"text": "compute_income", "status": "in_progress"}])
+    assert work_tools_wait_for_plan() is False
+    names = _fn_names(model_tool_menu(_openai_menu()))
+    assert "create_plan" in names
+    assert "compute_income" in names
+    assert "query_units" in names
+
+
+def test_idle_empty_and_need_file_keep_the_work_tool_menu():
+    menu = _openai_menu()
+    turn_ctx.reset_turn("ada")
+    turn_ctx.set_eval_query("how are you")
+    assert "compute_income" in _fn_names(model_tool_menu(menu))
+    turn_ctx.set_eval_query("")
+    assert "query_units" in _fn_names(model_tool_menu(menu))
+    turn_ctx.reset_turn("nobody")
+    turn_ctx.set_eval_query("whats the occupancy")
+    assert work_tools_wait_for_plan() is False
+    assert "query_units" in _fn_names(model_tool_menu(menu))
+
+
+class _Fn:
+    def __init__(self, name: str, arguments: str = "{}") -> None:
+        self.name = name
+        self.arguments = arguments
+
+
+class _ToolCall:
+    def __init__(self, name: str, arguments: str = "{}") -> None:
+        self.id = "call-1"
+        self.function = _Fn(name, arguments)
+
+    def model_dump(self) -> dict:
+        return {
+            "id": self.id,
+            "type": "function",
+            "function": {"name": self.function.name, "arguments": self.function.arguments},
+        }
+
+
+class _Msg:
+    def __init__(self, content: str | None = None, tool_calls: list | None = None) -> None:
+        self.content = content
+        self.tool_calls = tool_calls
+
+
+class _Resp:
+    def __init__(self, msg: _Msg, finish_reason: str = "stop") -> None:
+        self.choices = [type("C", (), {"message": msg, "finish_reason": finish_reason})()]
+
+
+def _client(create):
+    class Completions:
+        def create(self, **kwargs):
+            return create(**kwargs)
+
+    class Chat:
+        def __init__(self) -> None:
+            self.completions = Completions()
+
+    class Client:
+        def __init__(self) -> None:
+            self.chat = Chat()
+
+    return Client()
+
+
+def test_openai_loop_hides_work_tools_until_create_plan_then_restores_them():
+    seen: list[list[str]] = []
+
+    class Completions:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def create(self, **kwargs):
+            self.n += 1
+            seen.append(_fn_names(kwargs.get("tools") or []))
+            if self.n == 1:
+                return _Resp(
+                    _Msg(content="", tool_calls=[_ToolCall("create_plan", '{"tasks":"1. compute_income"}')]),
+                    "tool_calls",
+                )
+            return _Resp(_Msg(content="done"), "stop")
+
+    def create_plan(tasks: str = "") -> str:
+        turn_ctx.set_checklist(
+            [
+                {"text": "compute_income", "status": "in_progress"},
+                {"text": "compute_noi", "status": "pending"},
+            ]
+        )
+        return json.dumps({"ok": True, "plan": tasks})
+
+    _with_roll(_FOUR_TOOL)
+    _run_openai_tools_loop(
+        _client(Completions().create),
+        "gpt-4o-mini",
+        _openai_menu(),
+        [{"role": "user", "content": _FOUR_TOOL}],
+        {"create_plan": create_plan},
+    )
+    assert seen[0].count("create_plan") == 1
+    assert "compute_income" not in seen[0]
+    assert "compute_income" in seen[1]
+    assert "query_units" in seen[1]
+
+    seen.clear()
+
+    def unit_count_create(**kwargs):
+        seen.append(_fn_names(kwargs.get("tools") or []))
+        return _Resp(_Msg("ok"))
+
+    _with_roll("What's the unit count?")
+    _run_openai_tools_loop(
+        _client(unit_count_create),
+        "gpt-4o-mini",
+        _openai_menu(),
+        [{"role": "user", "content": "What's the unit count?"}],
+        {},
+    )
+    assert "query_units" in seen[0]
+    assert "compute_income" in seen[0]
+
+
+def test_strands_model_call_hides_work_tools_until_checklist():
+    seen: list[list[str]] = []
+
+    def create(**kwargs):
+        seen.append(_fn_names(kwargs.get("tools") or []))
+        return {"choices": []}
+
+    _with_roll(_FOUR_TOOL)
+    client = _client(create)
+    assert _wrap_completions_create(client, "agent") is True
+    menu = _openai_menu()
+    client.chat.completions.create(model="gpt-4o-mini", tools=menu, tool_choice="auto")
+    assert "create_plan" in seen[0]
+    assert "compute_income" not in seen[0]
+    assert "publish_memo" not in seen[0]
+    assert "compute_income" in _fn_names(menu)
+
+    turn_ctx.set_checklist([{"text": "compute_income", "status": "pending"}])
+    client.chat.completions.create(model="gpt-4o-mini", tools=menu, tool_choice="auto")
+    assert "compute_income" in seen[1]
+
+    _with_roll("What's the unit count?")
+    client.chat.completions.create(model="gpt-4o-mini", tools=menu, tool_choice="auto")
+    assert "query_units" in seen[2]
+    assert "compute_income" in seen[2]

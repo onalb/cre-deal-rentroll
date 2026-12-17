@@ -849,6 +849,27 @@ def _after_openai_create(
     return result
 
 
+def _apply_model_menu(kwargs: dict[str, Any]) -> None:
+    """Hide work tools on this chat.completions.create when a plan is required.
+
+    Strands builds the tool list inside its loop and sends it here on every
+    model call. Filtering this payload is what the live AgentCore path sees.
+    """
+    tools = kwargs.get("tools")
+    if not tools:
+        return
+    from cre_rentroll.planless import model_tool_menu
+
+    shown = model_tool_menu(tools)
+    if len(shown) == len(list(tools)):
+        return
+    if shown:
+        kwargs["tools"] = shown
+        return
+    kwargs.pop("tools", None)
+    kwargs.pop("tool_choice", None)
+
+
 def _wrap_completions_create(
     client: Any,
     kind: str,
@@ -869,6 +890,7 @@ def _wrap_completions_create(
             quoted = quoted_prediction_clarification(turn_ctx.traces())
             if quoted:
                 raise PredictClarifyStop(quoted)
+            _apply_model_menu(kwargs)
             result = await orig(*args, **kwargs)
             return _after_openai_create(result, kind, on_result)
 
@@ -882,6 +904,7 @@ def _wrap_completions_create(
         quoted = quoted_prediction_clarification(turn_ctx.traces())
         if quoted:
             raise PredictClarifyStop(quoted)
+        _apply_model_menu(kwargs)
         result = orig(*args, **kwargs)
         if inspect.isawaitable(result):
 
@@ -1074,13 +1097,17 @@ def _run_openai_tools_loop(
 ) -> str:
     import json
 
+    from cre_rentroll.planless import model_tool_menu
+
     react_text = ""
     for turn_i in range(1, turn_ctx.REACT_TURN_LIMIT + 1):
         try:
             create_kw: dict[str, Any] = {"model": model, "messages": messages}
             if spec:
-                create_kw["tools"] = spec
-                create_kw["tool_choice"] = "auto"
+                shown = model_tool_menu(spec)
+                if shown:
+                    create_kw["tools"] = shown
+                    create_kw["tool_choice"] = "auto"
             resp = client.chat.completions.create(**create_kw)
             turn_ctx.add_llm_from_response("agent", resp)
         except Exception as exc:

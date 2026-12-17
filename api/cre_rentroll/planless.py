@@ -1,6 +1,7 @@
 """Keyword table for one-tool asks, and the shared work-tool gate.
 
-The harness no longer strips create_plan from the menu. single_tool_intent
+The harness keeps create_plan on the menu except for a one-token predictor
+plan reply ("0", "Plan A") while a follow-up is awaiting. single_tool_intent
 remains the keyword table (tests and callers). is_current_book still marks
 a current-book follow-up. Stay a one-tool match only when a second *tool family*
 is absent, not because the ask lists several this-roll figures with "and":
@@ -15,11 +16,17 @@ is absent, not because the ask lists several this-roll figures with "and":
 reject_unplanned_work_tool is the one gate for a work tool with no checklist.
 A one-tool ask may start with that tool. A question that needs several work
 tools is rejected until create_plan, and that rejection does not lock the turn.
+
+model_tool_menu is the same condition applied before the model call. When the
+checklist is empty and the last message needs several work tools, the specs
+sent on that turn keep create_plan and drop work tools. After create_plan
+stores a checklist, later calls in the same run see the full menu again.
 """
 
 from __future__ import annotations
 
 import re
+from typing import Any
 
 # One work tool per category. The turn is planless only when exactly one
 # category fires and no second-family marker appears.
@@ -234,6 +241,7 @@ _CATEGORY_WORK_TOOLS = (
     "ask_prediction_agent",
     "publish_memo",
 )
+_WORK_MENU_HIDDEN = frozenset(_CATEGORY_WORK_TOOLS)
 
 
 def asked_work_tools(message: str, *, predict_followup: bool = False) -> list[str]:
@@ -300,6 +308,82 @@ def _predict_followup(message: str) -> bool:
     )
 
 
+def work_tools_wait_for_plan() -> bool:
+    """True when this model call must not be offered work tools.
+
+    Same condition reject_unplanned_work_tool uses to reject: the checklist
+    is empty and the last user message needs several work tools. One-tool
+    asks, idle chat, an empty message, and a vault-empty need-file ask stay
+    false so those menus are left alone.
+    """
+    from cre_rentroll import turn_ctx
+
+    if turn_ctx.checklist():
+        return False
+    message = turn_ctx.eval_query() or ""
+    return needs_create_plan_first(
+        message,
+        has_vault=_session_has_vault(),
+        predict_followup=_predict_followup(message),
+    )
+
+
+def _menu_tool_name(item: Any) -> str:
+    """Name on an OpenAI function spec, a gateway spec, or a Strands tool."""
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        named = item.get("name")
+        if named:
+            return str(named)
+        function = item.get("function")
+        if isinstance(function, dict) and function.get("name"):
+            return str(function["name"])
+        return ""
+    spec = getattr(item, "tool_spec", None)
+    if isinstance(spec, dict) and spec.get("name"):
+        return str(spec["name"])
+    named = getattr(item, "name", None)
+    if isinstance(named, str):
+        return named
+    return ""
+
+
+def predict_reply_hides_create_plan() -> bool:
+    """True when this turn is only a plan reply to the vacancy predictor.
+
+    "0" and "Plan A" while a follow-up is awaiting are ask_prediction_agent,
+    not a create_plan turn. A current-book ask stays on the normal menu.
+    """
+    from cre_rentroll import turn_ctx
+
+    return _predict_followup(turn_ctx.eval_query() or "")
+
+
+def without_create_plan(items: Any) -> list[Any]:
+    """Drop create_plan. Work tools and score_gcr stay."""
+    return [item for item in list(items or []) if _menu_tool_name(item) != "create_plan"]
+
+
+def model_tool_menu(items: Any) -> list[Any]:
+    """Specs for this model call.
+
+    When work_tools_wait_for_plan() is true, drop work tools
+    (query_units, compute_income, compute_noi, compute_cap_rate, osm_geocode,
+    web_search, ask_prediction_agent, publish_memo) and keep create_plan and
+    every other non-work tool. A predictor plan reply drops create_plan and
+    keeps the work tools. Otherwise return the same items. Callers pass the
+    full menu each turn so a checklist stored by create_plan brings work
+    tools back on the next call in the same run.
+    """
+    seq = list(items or [])
+    if predict_reply_hides_create_plan():
+        seq = without_create_plan(seq)
+    if work_tools_wait_for_plan():
+        seq = [item for item in seq if _menu_tool_name(item) not in _WORK_MENU_HIDDEN]
+    return seq
+
+
 def create_plan_first_error(name: str) -> str:
     """Rejection when a multi-tool question starts with a work tool."""
     return (
@@ -323,11 +407,7 @@ def reject_unplanned_work_tool(name: str) -> str | None:
 
     message = turn_ctx.eval_query() or ""
     follow = _predict_followup(message)
-    if not turn_ctx.checklist() and needs_create_plan_first(
-        message,
-        has_vault=_session_has_vault(),
-        predict_followup=follow,
-    ):
+    if work_tools_wait_for_plan():
         return create_plan_first_error(name)
     off_ask = off_ask_work_tool(name, message, predict_followup=follow)
     if off_ask:
