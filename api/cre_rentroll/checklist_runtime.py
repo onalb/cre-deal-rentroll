@@ -1,8 +1,9 @@
 """Harness rules for checklist honesty during work-tool calls.
 
 Off-list work tools are rejected when a checklist exists. After a work tool
-returns, matching open rows auto-advance (ok→completed, error→incomplete) and
-the next open row becomes in_progress.
+finishes, the model must call update_plan_status before the next work tool
+or score_gcr. That call is what moves [in_progress], [completed], and
+[incomplete].
 """
 
 from __future__ import annotations
@@ -131,33 +132,72 @@ def work_tool_checklist_error(name: str) -> str | None:
     )
 
 
-def auto_advance_after_work(name: str, result: Any) -> None:
-    """Mark the matching open row completed/incomplete; promote the next open row."""
+_STATUS_GATE = _WORK_TOOLS | {"score_gcr"}
+_STATUS_REQUIRED = (
+    "{tool} cannot run yet. Call update_plan_status with the same items, "
+    "marking {finished} [{mark}] and the next [in_progress]."
+)
+
+
+def _trace_rejected(result: Any) -> bool:
+    return isinstance(result, dict) and bool(result.get("rejected"))
+
+
+def needs_update_plan_status() -> tuple[str, str] | None:
+    """Work tool that just finished and still needs update_plan_status.
+
+    Returns (tool_name, "ok" or "error") when a checklist exists and a work
+    tool has finished since the last update_plan_status. The work tool counts
+    only when a checklist was already stored as it finished (turn_ctx.record
+    sets under_checklist). A planless finish does not demand a status call
+    after update_plan seeds a checklist. None immediately after create_plan,
+    and after a status call with no later checklist work tool. A rejected
+    call is not a finished work tool. Any update_plan_status in the trace,
+    accepted or rejected, is the status call, so a second one is not required
+    until another checklist work tool finishes.
+    """
+    if not turn_ctx.checklist():
+        return None
+    for row in reversed(turn_ctx.traces() or []):
+        name = str(row.get("name") or "")
+        result = row.get("result")
+        if name == "update_plan_status":
+            return None
+        if (
+            name in _WORK_TOOLS
+            and row.get("under_checklist")
+            and not _trace_rejected(result)
+        ):
+            outcome = "ok" if result_ok(result) else "error"
+            return name, outcome
+    return None
+
+
+def update_plan_status_required_error(name: str) -> str | None:
+    """Reject a work tool or score_gcr until update_plan_status runs.
+
+    The local tool path and forward.deal_call both call this. The model menu
+    calls needs_update_plan_status for the same condition.
+    """
+    pending = needs_update_plan_status()
+    if pending is None:
+        return None
     tool = str(name or "").strip()
-    if tool not in _WORK_TOOLS:
-        return
-    rows = turn_ctx.checklist()
-    if not rows:
-        return
-    ok = result_ok(result)
-    terminal = "completed" if ok else "incomplete"
-    changed = False
-    for index, row in _open_rows(rows):
-        if tool_label(str(row.get("text") or "")) != tool:
-            continue
-        rows[index] = {"text": str(row.get("text") or ""), "status": terminal}
-        changed = True
-        for j in range(index + 1, len(rows)):
-            if str(rows[j].get("status") or "") in _TERMINAL:
-                continue
-            rows[j] = {
-                "text": str(rows[j].get("text") or ""),
-                "status": "in_progress",
-            }
-            break
-        break
-    if changed:
-        turn_ctx.set_checklist(rows)
+    if tool not in _STATUS_GATE:
+        return None
+    finished, outcome = pending
+    mark = "completed" if outcome == "ok" else "incomplete"
+    return _STATUS_REQUIRED.format(tool=tool, finished=finished, mark=mark)
+
+
+def auto_advance_after_work(name: str, result: Any) -> None:
+    """Do not write checklist statuses.
+
+    update_plan_status is the only writer of [in_progress], [completed], and
+    [incomplete] after a work tool. Writing them here makes that call report
+    "Plan unchanged".
+    """
+    del name, result
 
 
 def trusted_cap_noi(noi: Any) -> float | None:

@@ -849,7 +849,6 @@ def _capability(name: str, arguments: dict[str, Any]) -> str:
     """
     from cre_rentroll.capabilities_client import GATEWAY_REQUIRED, call_deal_tool
     from cre_rentroll.checklist_runtime import (
-        auto_advance_after_work,
         trusted_cap_noi,
         work_tool_checklist_error,
     )
@@ -924,7 +923,6 @@ def _capability(name: str, arguments: dict[str, Any]) -> str:
     except Exception as exc:
         err = {"ok": False, "error": str(exc), "source": "capabilities-gateway"}
         turn_ctx.record(name, payload_args, err)
-        auto_advance_after_work(name, err)
         if name == "web_search":
             raise RuntimeError(str(exc)) from exc
         return json.dumps(err)
@@ -939,7 +937,6 @@ def _capability(name: str, arguments: dict[str, Any]) -> str:
 
         note_awaiting_followup(user, bool(result.get("awaiting_followup")))
     turn_ctx.record(name, payload_args, result)
-    auto_advance_after_work(name, result)
     if name == "web_search" and result.get("ok") is False:
         raise RuntimeError(str(result.get("error") or "web_search failed"))
     if name == "compute_cap_rate" and result.get("error"):
@@ -1099,6 +1096,13 @@ def score_gcr(draft: str) -> str:
     Not for out-of-scope identity, greetings, weather, or chitchat (no tools at all).
     Intelligence is in choosing WHEN; this body runs the live judge + vault_calc_ok.
     """
+    from cre_rentroll.checklist_runtime import update_plan_status_required_error
+
+    blocked = update_plan_status_required_error("score_gcr")
+    if blocked:
+        err = {"ok": False, "rejected": True, "error": blocked}
+        turn_ctx.record("score_gcr", {"draft": str(draft or "")}, err)
+        return json.dumps(err)
     from cre_rentroll.eval_service import (
         need_replan_hint,
         prediction_clarify_draft,
@@ -1223,6 +1227,8 @@ def _planless_guard(name: str, fn: Any) -> Any:
     """One-tool asks may start on that work tool. Several work tools cannot.
 
     reject_unplanned_work_tool is the same gate AgentCore deal_call uses.
+    update_plan_status_required_error is the shared gate after a checklist
+    work tool finishes: the next call must be update_plan_status.
     A multi-tool rejection does not lock the turn. A different second tool
     on a one-tool ask still waits for update_plan.
     """
@@ -1230,9 +1236,10 @@ def _planless_guard(name: str, fn: Any) -> Any:
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> str:
         if name in WORK_TOOL_NAMES:
+            from cre_rentroll.checklist_runtime import update_plan_status_required_error
             from cre_rentroll.planless import reject_unplanned_work_tool
 
-            blocked = reject_unplanned_work_tool(name)
+            blocked = update_plan_status_required_error(name) or reject_unplanned_work_tool(name)
             if blocked:
                 err = {"ok": False, "rejected": True, "error": blocked}
                 turn_ctx.record(name, dict(kwargs), err)

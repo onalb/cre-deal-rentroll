@@ -444,6 +444,13 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
     from cre_rentroll.capabilities_client import call_deal_tool
 
     spec = next((item for item in specs if item.get("name") == name), {"name": name})
+    from cre_rentroll.checklist_runtime import update_plan_status_required_error
+
+    blocked = update_plan_status_required_error(name)
+    if blocked:
+        err = {"ok": False, "rejected": True, "error": blocked}
+        turn_ctx.record(name, dict(model_args), err)
+        return json.dumps(err)
     is_work = name in _WORK_TOOLS or (
         name not in _PLAN_TOOLS
         and name != "score_gcr"
@@ -537,10 +544,6 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
     except Exception as exc:
         err = {"ok": False, "error": str(exc), "source": "capabilities-gateway"}
         turn_ctx.record(name, dict(model_args), err)
-        if is_work and name != "score_gcr":
-            from cre_rentroll.checklist_runtime import auto_advance_after_work
-
-            auto_advance_after_work(name, err)
         return json.dumps(err)
     if isinstance(body, dict) and name in _PLAN_TOOLS:
         rows = body.get("checklist")
@@ -555,8 +558,4 @@ def deal_call(name: str, model_args: dict[str, Any], specs: list[dict[str, Any]]
             turn_ctx.set_llm_plan(plan)
     payload = body if isinstance(body, dict) else {"text": body}
     turn_ctx.record(name, args, payload)
-    if is_work and name != "score_gcr":
-        from cre_rentroll.checklist_runtime import auto_advance_after_work
-
-        auto_advance_after_work(name, payload)
     return _model_text(body)

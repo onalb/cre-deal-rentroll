@@ -21,6 +21,10 @@ model_tool_menu is the same condition applied before the model call. When the
 checklist is empty and the last message needs several work tools, the specs
 sent on that turn keep create_plan and drop work tools. After create_plan
 stores a checklist, later calls in the same run see the full menu again.
+
+When a checklist exists and a work tool has finished since the last
+update_plan_status, the same menu keeps update_plan_status and drops work
+tools and score_gcr. needs_update_plan_status is that condition.
 """
 
 from __future__ import annotations
@@ -372,8 +376,10 @@ def model_tool_menu(items: Any) -> list[Any]:
     (query_units, compute_income, compute_noi, compute_cap_rate, osm_geocode,
     web_search, ask_prediction_agent, publish_memo) and keep create_plan and
     every other non-work tool. A predictor plan reply drops create_plan and
-    keeps the work tools. Otherwise return the same items. Callers pass the
-    full menu each turn so a checklist stored by create_plan brings work
+    keeps the work tools. When needs_update_plan_status() is set, drop those
+    work tools and score_gcr and keep update_plan_status. Otherwise return
+    the same items. Callers pass the full menu each turn so a checklist
+    stored by create_plan, or a status call after a work tool, brings work
     tools back on the next call in the same run.
     """
     seq = list(items or [])
@@ -381,6 +387,12 @@ def model_tool_menu(items: Any) -> list[Any]:
         seq = without_create_plan(seq)
     if work_tools_wait_for_plan():
         seq = [item for item in seq if _menu_tool_name(item) not in _WORK_MENU_HIDDEN]
+        return seq
+    from cre_rentroll.checklist_runtime import needs_update_plan_status
+
+    if needs_update_plan_status():
+        hidden = _WORK_MENU_HIDDEN | {"score_gcr"}
+        seq = [item for item in seq if _menu_tool_name(item) not in hidden]
     return seq
 
 

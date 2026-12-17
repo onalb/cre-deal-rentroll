@@ -357,7 +357,12 @@ def record(name: str, args: dict[str, Any], result: Any) -> None:
     if bucket is None:
         return
     followup = any(str(row.get("name") or "") == name for row in bucket)
-    bucket.append({"name": name, "args": args, "result": result})
+    row: dict[str, Any] = {"name": name, "args": args, "result": result}
+    rejected = isinstance(result, dict) and bool(result.get("rejected"))
+    # A planless finish must not demand update_plan_status after a later seed.
+    if checklist() and not rejected:
+        row["under_checklist"] = True
+    bucket.append(row)
     from cre_rentroll.reflect import on_tool_error
     from cre_rentroll.run_events import emit, tool_message
 

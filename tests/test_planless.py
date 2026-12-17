@@ -360,6 +360,7 @@ def test_need_file_idle_and_empty_do_not_require_create_plan():
 _MENU_NAMES = (
     "create_plan",
     "update_plan",
+    "update_plan_status",
     "score_gcr",
     "query_units",
     "compute_income",
@@ -590,3 +591,208 @@ def test_strands_model_call_hides_work_tools_until_checklist():
     client.chat.completions.create(model="gpt-4o-mini", tools=menu, tool_choice="auto")
     assert "query_units" in seen[2]
     assert "compute_income" in seen[2]
+
+
+def _income_noi_checklist() -> None:
+    turn_ctx.set_checklist(
+        [
+            {"text": "compute_income", "status": "in_progress"},
+            {"text": "compute_noi", "status": "pending"},
+        ]
+    )
+
+
+def _route_income_and_plan(monkeypatch) -> None:
+    import cre_rentroll.capabilities_client as client
+
+    def routed(name, arguments, timeout=180.0):
+        if name == "compute_income":
+            return json.dumps({"ok": True, "in_place_monthly": 1000})
+        if name == "compute_noi":
+            return json.dumps({"ok": True, "noi": 500000})
+        if name in {"create_plan", "update_plan", "update_plan_status", "reflection"}:
+            from capabilities_gateway.checklist import apply_checklist
+
+            return json.dumps(apply_checklist("deal", name, arguments or {}))
+        raise RuntimeError(client.GATEWAY_REQUIRED)
+
+    monkeypatch.setattr(client, "call_deal_tool", routed)
+
+
+def _assert_status_required(body: dict, name: str, finished: str, mark: str) -> None:
+    assert body["ok"] is False
+    assert body["rejected"] is True
+    error = body["error"]
+    assert error.startswith(f"{name} cannot run yet.")
+    assert "Call update_plan_status with the same items" in error
+    assert f"marking {finished} [{mark}]" in error
+    assert "the next [in_progress]" in error
+    assert "create_plan" not in error
+    bare = error.replace("update_plan_status", "")
+    assert "update_plan" not in bare
+
+
+def test_after_compute_income_next_work_and_score_wait_for_status(monkeypatch):
+    from cre_rentroll.checklist_runtime import needs_update_plan_status
+
+    _route_income_and_plan(monkeypatch)
+    _with_roll(_FOUR_TOOL)
+    _income_noi_checklist()
+    ran = json.loads(TOOL_IMPLS["compute_income"]())
+    assert ran.get("ok") is True
+    assert [row["status"] for row in turn_ctx.checklist()] == ["in_progress", "pending"]
+    assert needs_update_plan_status() == ("compute_income", "ok")
+
+    noi = json.loads(TOOL_IMPLS["compute_noi"](operating_expenses=400_000))
+    _assert_status_required(noi, "compute_noi", "compute_income", "completed")
+    forwarded = json.loads(
+        deal_call(
+            "compute_noi",
+            {"operating_expenses": 400_000},
+            [_work_spec("compute_noi")],
+        )
+    )
+    _assert_status_required(forwarded, "compute_noi", "compute_income", "completed")
+    scored = json.loads(TOOL_IMPLS["score_gcr"]("In-place income is 1000."))
+    _assert_status_required(scored, "score_gcr", "compute_income", "completed")
+
+    names = _fn_names(model_tool_menu(_openai_menu()))
+    assert "update_plan_status" in names
+    assert "compute_noi" not in names
+    assert "compute_income" not in names
+    assert "score_gcr" not in names
+    assert "compute_noi" in _fn_names(_openai_menu())
+
+    seen: list[list[str]] = []
+
+    def create(**kwargs):
+        seen.append(_fn_names(kwargs.get("tools") or []))
+        return _Resp(_Msg("hold"))
+
+    _run_openai_tools_loop(
+        _client(create),
+        "gpt-4o-mini",
+        _openai_menu(),
+        [{"role": "user", "content": _FOUR_TOOL}],
+        {},
+    )
+    assert "update_plan_status" in seen[0]
+    assert "compute_noi" not in seen[0]
+    assert "score_gcr" not in seen[0]
+
+    seen.clear()
+
+    def wrapped(**kwargs):
+        seen.append(_fn_names(kwargs.get("tools") or []))
+        return {"choices": []}
+
+    client = _client(wrapped)
+    assert _wrap_completions_create(client, "agent") is True
+    client.chat.completions.create(model="gpt-4o-mini", tools=_openai_menu(), tool_choice="auto")
+    assert "update_plan_status" in seen[0]
+    assert "compute_noi" not in seen[0]
+    assert "score_gcr" not in seen[0]
+
+
+def test_update_plan_status_allows_compute_noi_again(monkeypatch):
+    from cre_rentroll.checklist_runtime import needs_update_plan_status
+
+    _route_income_and_plan(monkeypatch)
+    _with_roll(_FOUR_TOOL)
+    _income_noi_checklist()
+    assert json.loads(TOOL_IMPLS["compute_income"]()).get("ok") is True
+    status = TOOL_IMPLS["update_plan_status"](
+        "1. [completed] compute_income\n2. [in_progress] compute_noi"
+    )
+    assert "Plan updated:" in status
+    assert [row["status"] for row in turn_ctx.checklist()] == ["completed", "in_progress"]
+    assert needs_update_plan_status() is None
+    names = _fn_names(model_tool_menu(_openai_menu()))
+    assert "compute_noi" in names
+    assert "score_gcr" in names
+    noi = json.loads(TOOL_IMPLS["compute_noi"](operating_expenses=400_000))
+    assert noi.get("rejected") is not True
+    assert noi.get("ok") is True
+    assert "update_plan_status" not in str(noi.get("error") or "")
+
+    _with_roll(_FOUR_TOOL)
+    _income_noi_checklist()
+    turn_ctx.record("compute_income", {}, {"ok": True, "in_place_monthly": 1000})
+    TOOL_IMPLS["update_plan_status"](
+        "1. [completed] compute_income\n2. [in_progress] compute_noi"
+    )
+    forwarded = json.loads(
+        deal_call(
+            "compute_noi",
+            {"operating_expenses": 400_000},
+            [_work_spec("compute_noi")],
+        )
+    )
+    assert forwarded.get("rejected") is not True
+    assert forwarded.get("ok") is True
+    again = json.loads(TOOL_IMPLS["score_gcr"]("NOI is 500000."))
+    _assert_status_required(again, "score_gcr", "compute_noi", "completed")
+
+
+def test_unit_count_does_not_require_update_plan_status(monkeypatch):
+    from cre_rentroll.checklist_runtime import needs_update_plan_status
+    from cre_rentroll.schemas import EvalScores
+
+    monkeypatch.setattr(
+        "cre_rentroll.eval_service.live_judge",
+        lambda *args, **kwargs: EvalScores(
+            R=5, G=5, request_C=5, vault_calc_ok=True, judge="llm"
+        ),
+    )
+    message = "What's the unit count?"
+    _with_roll(message)
+    assert needs_update_plan_status() is None
+    local = json.loads(TOOL_IMPLS["query_units"]())
+    assert local.get("rejected") is not True
+    assert "update_plan_status" not in str(local.get("error") or "")
+    assert turn_ctx.checklist() == []
+    assert needs_update_plan_status() is None
+    names = _fn_names(model_tool_menu(_openai_menu()))
+    assert "query_units" in names
+    assert "score_gcr" in names
+    assert "compute_noi" in names
+    scored = json.loads(TOOL_IMPLS["score_gcr"]("Bay View has 1 unit."))
+    assert scored.get("rejected") is not True
+    assert "update_plan_status" not in str(scored.get("error") or "")
+
+    _with_roll(message)
+    forwarded = json.loads(deal_call("query_units", {}, [_work_spec("query_units")]))
+    assert forwarded.get("rejected") is not True
+    assert needs_update_plan_status() is None
+
+
+def test_create_plan_does_not_demand_immediate_status():
+    from cre_rentroll.checklist_runtime import needs_update_plan_status
+
+    _with_roll(_FOUR_TOOL)
+    stored = TOOL_IMPLS["create_plan"](
+        "1. [in_progress] compute_income\n2. [pending] compute_noi"
+    )
+    assert "initial checklist" in stored.lower()
+    assert [row["status"] for row in turn_ctx.checklist()] == ["in_progress", "pending"]
+    assert needs_update_plan_status() is None
+    names = _fn_names(model_tool_menu(_openai_menu()))
+    assert "compute_income" in names
+    assert "compute_noi" in names
+    assert "update_plan_status" in names
+    premature = TOOL_IMPLS["update_plan_status"](
+        "1. [completed] compute_income\n2. [in_progress] compute_noi"
+    )
+    assert "no work tool has run" in premature.lower()
+    assert needs_update_plan_status() is None
+    local = json.loads(TOOL_IMPLS["compute_income"]())
+    assert local.get("rejected") is not True
+    assert "cannot run yet" not in str(local.get("error") or "")
+
+    _with_roll(_FOUR_TOOL)
+    TOOL_IMPLS["create_plan"](
+        "1. [in_progress] compute_income\n2. [pending] compute_noi"
+    )
+    forwarded = json.loads(deal_call("compute_income", {}, [_work_spec("compute_income")]))
+    assert forwarded.get("rejected") is not True
+    assert "cannot run yet" not in str(forwarded.get("error") or "")

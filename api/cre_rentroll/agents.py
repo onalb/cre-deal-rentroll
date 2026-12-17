@@ -850,10 +850,12 @@ def _after_openai_create(
 
 
 def _apply_model_menu(kwargs: dict[str, Any]) -> None:
-    """Hide work tools on this chat.completions.create when a plan is required.
+    """Hide tools this chat.completions.create must not offer.
 
     Strands builds the tool list inside its loop and sends it here on every
     model call. Filtering this payload is what the live AgentCore path sees.
+    model_tool_menu drops work tools until create_plan, and drops work tools
+    and score_gcr until update_plan_status after a checklist work tool.
     """
     tools = kwargs.get("tools")
     if not tools:

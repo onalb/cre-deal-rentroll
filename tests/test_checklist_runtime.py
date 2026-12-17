@@ -1,4 +1,4 @@
-"""Off-list reject, auto-advance, trusted NOI, vault unit-claim contradictions."""
+"""Off-list reject, status gate, trusted NOI, vault unit-claim contradictions."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import json
 
 from cre_rentroll.checklist_runtime import (
     auto_advance_after_work,
+    needs_update_plan_status,
     trusted_cap_noi,
+    update_plan_status_required_error,
     work_tool_checklist_error,
 )
 from cre_rentroll.eval_service import vault_calc_contradiction_hits, vault_calc_ok
@@ -44,7 +46,7 @@ def test_off_list_work_tool_is_rejected(monkeypatch):
     assert out["reason"] == "off_list"
 
 
-def test_auto_advance_on_work_tool_error(monkeypatch):
+def test_work_tool_error_does_not_auto_advance_and_requires_status(monkeypatch):
     reset_turn("tester")
     create_plan(
         "1. [in_progress] osm_geocode\n2. [pending] query_units\n3. [pending] compute_cap_rate"
@@ -58,15 +60,25 @@ def test_auto_advance_on_work_tool_error(monkeypatch):
     monkeypatch.setenv("CAPABILITIES_GATEWAY_URL", "http://127.0.0.1:8010")
     osm_geocode("nowhere")
     rows = checklist()
-    assert rows[0]["status"] == "incomplete"
-    assert rows[1]["status"] == "in_progress"
+    assert rows[0]["status"] == "in_progress"
+    assert rows[1]["status"] == "pending"
     assert rows[2]["status"] == "pending"
-    # Retry without update_plan is blocked.
-    assert work_tool_checklist_error("osm_geocode")
-    assert "incomplete" in (work_tool_checklist_error("osm_geocode") or "")
+    assert needs_update_plan_status() == ("osm_geocode", "error")
+    err = update_plan_status_required_error("query_units")
+    assert err is not None
+    assert "update_plan_status" in err
+    assert "osm_geocode" in err
+    assert "[incomplete]" in err
+    assert "[in_progress]" in err
+    assert "create_plan" not in err
+    bare = err.replace("update_plan_status", "")
+    assert "update_plan" not in bare
+    auto_advance_after_work("osm_geocode", {"ok": False, "error": "no OSM hits"})
+    assert checklist()[0]["status"] == "in_progress"
+    assert work_tool_checklist_error("osm_geocode") is None
 
 
-def test_auto_advance_on_work_tool_success(monkeypatch):
+def test_auto_advance_does_not_write_statuses_on_success(monkeypatch):
     reset_turn("tester")
     create_plan("1. [in_progress] query_units\n2. [pending] compute_cap_rate")
     monkeypatch.setattr(
@@ -75,14 +87,13 @@ def test_auto_advance_on_work_tool_success(monkeypatch):
             {"ok": True, "unit_count": 164, "occupied_count": 151, "vacant_count": 13}
         ),
     )
-    # Call through auto_advance helper directly to avoid vault deps.
     auto_advance_after_work(
         "query_units",
         {"ok": True, "unit_count": 164, "occupied_count": 151, "vacant_count": 13},
     )
     rows = checklist()
-    assert rows[0]["status"] == "completed"
-    assert rows[1]["status"] == "in_progress"
+    assert rows[0]["status"] == "in_progress"
+    assert rows[1]["status"] == "pending"
 
 
 def test_trusted_cap_noi_requires_compute_noi_trace():
