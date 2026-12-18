@@ -28,6 +28,7 @@ _IN_TOKENS = {
     "Where is this property? Can you put it on a map, and how many units are vacant, and what is occupancy?": "IN_SCOPE",
     "What is in-place monthly income, and what would annualized NOI be if opex is 35% of EGI?": "IN_SCOPE",
     "Put this property on a map, how many units are month-to-month, and what cap rate is implied at a $12M ask?": "IN_SCOPE",
+    "What's the predicted vacancy for Chambers Hill Elementary School?": "IN_SCOPE",
 }
 
 
@@ -55,6 +56,9 @@ def test_classify_prompt_is_generic_property_deal_area_vs_personal_chat():
     assert "search the map" in blob
     assert "attached" in blob
     assert "floor plan" in blob or "variant" in blob
+    assert "predicted vacancy" in blob
+    assert "named building" in blob
+    assert "does not have to be the session rent roll" in blob
     assert "flood" not in blob
     assert "population" not in blob
     assert "las vegas" not in blob
@@ -316,6 +320,8 @@ def test_system_prompt_identity_chitchat_is_oos_not_interview_wording():
         assert "who are you" not in blob
         assert "i am cre" not in blob
     assert "never emit" in has and "out-of-scope refuse" in has
+    assert "predicted vacancy" in has
+    assert "named building" in has
     assert "units, occupancy, income" in has or "occupancy" in has
     assert "average property value" in empty
     assert "web_search" in empty

@@ -10,6 +10,15 @@ from cre_rentroll.skill_router import (
 )
 
 
+def test_chooser_prompt_sends_predicted_vacancy_to_rr_predict():
+    from cre_rentroll.skill_router import _CHOOSER_SYS
+
+    blob = _CHOOSER_SYS.lower()
+    assert "predicted vacancy" in blob
+    assert "named building" in blob
+    assert "does not have to be the session rent roll" in blob
+
+
 def test_parse_skill_names_allowlist_and_order():
     assert parse_skill_names("rent-roll-abstract, citation-policy") == (
         "rent-roll-abstract",

@@ -85,7 +85,8 @@ _SESSION_FOLLOW = (
     "(identity, greetings, the agent's name, chitchat): no tools "
     "and no score_gcr; use the system-prompt refuse sentence. "
     "Idle weekend weather is OOS; facts about the property's area or market stay in scope. "
-    "12-month occupancy / expirations / MTM waterfall / predicted occupancy → "
+    "12-month occupancy / expirations / MTM waterfall / predicted occupancy / "
+    "predicted vacancy for a named building → "
     "ask_prediction_agent (not query_units). "
 )
 

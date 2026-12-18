@@ -28,7 +28,8 @@ SKILL_CATALOG: tuple[tuple[str, str], ...] = (
     (
         "rr-predict",
         "Forward occupancy, expirations, rollover, loss-to-lease, predicted "
-        "income, or floor-plan vacancy probability via ask_prediction_agent.",
+        "vacancy, predicted income, or floor-plan vacancy probability via "
+        "ask_prediction_agent.",
     ),
 )
 
@@ -42,8 +43,9 @@ _CHOOSER_SYS = (
     "No other words. Pick every skill that applies; there is no maximum. "
     "Pick none only if somehow nothing fits (then reply NONE). "
     "Do not invent names.\n"
-    "rr-predict is for forward outlook / predicted occupancy / floor-plan "
-    "vacancy probability — not current-book unit counts. "
+    "rr-predict is for forward outlook / predicted occupancy / predicted vacancy / "
+    "floor-plan vacancy probability for a named building or this property — not "
+    "current-book unit counts. The building does not have to be the session rent roll. "
     "rent-roll-abstract is current-book roll figures. "
     "underwriting is NOI/cap/buy/worth/area comps. "
     "citation-policy when any book or predict skill will produce cited numbers. "
