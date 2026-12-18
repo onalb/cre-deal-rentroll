@@ -32,11 +32,11 @@ def test_packaged_roll_is_found_and_ingests():
     from cre_rentroll.ingest import ingest_bytes
 
     path = resolve_xlsx()
-    assert path.name == "lacordoba.csv"
-    assert path == Path(__file__).resolve().parent / "lacordoba.csv"
-    roll = ingest_bytes(path.name, path.read_bytes())
-    assert roll.unit_count == 3
-    assert roll.avg_sqft == 750.0
+    assert path.name == "lacordoba.xlsx"
+    assert path == Path(__file__).resolve().parent / "lacordoba.xlsx"
+    roll = ingest_bytes("La Cordoba Rent Roll 04-20-21 (2) 164.xlsx", path.read_bytes())
+    assert roll.unit_count == 164
+    assert roll.avg_sqft == 835.45
 
 
 def test_gold_file_has_planless_and_with_plan():

@@ -1,6 +1,6 @@
 # Gold eval
 
-Two cases. Each start uploads lacordoba.csv, then runs Planless and With Plan. The figures in the tables are one example session of 3 runs, so the layout can be read before a live pass.
+Two cases. Each start uploads La Cordoba Rent Roll 04-20-21 (2) 164.xlsx, then runs Planless and With Plan. The figures in the tables are one example session of 3 runs, so the layout can be read before a live pass.
 
 G, C, and R are the live judge. Accuracy is this page: the answer hit every gold fact. Tool calls is this page: each best-case tool ran once, and no other work tool ran. Plan is this page: Planless never calls create_plan, update_plan, or update_plan_status. With Plan calls create_plan once, before any work tool. `score_gcr` is ignored.
 

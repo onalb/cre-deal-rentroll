@@ -10,7 +10,7 @@ from typing import Any, Iterator
 
 from gold_eval.score import score_accuracy, score_plan, score_tool_calls, slim_work_trace, work_tools
 
-DISPLAY_NAME = "lacordoba.csv"
+DISPLAY_NAME = "La Cordoba Rent Roll 04-20-21 (2) 164.xlsx"
 MAX_RUNS = 5
 
 _PKG = Path(__file__).resolve().parent
@@ -31,11 +31,13 @@ def xlsx_candidates() -> list[Path]:
     env = (os.environ.get("GOLD_EVAL_XLSX") or "").strip()
     if env:
         found.append(Path(env))
+    found.append(_PKG / "lacordoba.xlsx")
+    found.append(Path("/app/gold_eval/lacordoba.xlsx"))
+    found.append(Path.home() / "Documents" / "Int RRs" / DISPLAY_NAME)
     found.append(Path("/app/gold_eval/gold/lacordoba.xlsx"))
     found.append(_REPO / "gold_eval" / "gold" / "lacordoba.xlsx")
     found.append(_PKG / "lacordoba.csv")
     found.append(Path("/app/gold_eval/lacordoba.csv"))
-    found.append(Path.home() / "Desktop" / "ML Interview" / "La Cordoba Rent Roll 04-20-21 (2) 164.xlsx")
     return found
 
 
@@ -183,7 +185,7 @@ def iter_gold(username: str, runs: int) -> Iterator[dict[str, Any]]:
     cases = load_cases()
     path = resolve_xlsx()
     raw = path.read_bytes()
-    display = path.name
+    display = DISPLAY_NAME if path.suffix.lower() in {".xlsx", ".xls"} else path.name
     user = eval_username(username)
     order = [str(case["id"]) for case in cases]
     rows_by_case: dict[str, list[dict[str, Any]]] = {case_id: [] for case_id in order}

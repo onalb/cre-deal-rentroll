@@ -38,7 +38,7 @@ services:
       DDB_TABLE: ml_interview
       AWS_REGION: us-east-1
       AWS_SDK_LOAD_CONFIG: "1"
-      GOLD_EVAL_XLSX: /app/gold_eval/lacordoba.csv
+      GOLD_EVAL_XLSX: /app/gold_eval/lacordoba.xlsx
       GOLD_EVAL_CASES: /app/gold_eval/gold.json
       # Skills HTTP. Local tool calls hit the local gateway (override MCP_URL
       # to the AgentCore URL when you want the deployed target).
