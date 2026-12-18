@@ -57,6 +57,17 @@ def test_case_prompts_are_the_questions_sent():
         "NOI with $400,000 of annual operating expenses, and the implied cap rate "
         "at a $12,000,000 ask."
     )
+    planless = next(row for row in prompts if row["id"] == "Planless")
+    planned = next(row for row in prompts if row["id"] == "With Plan")
+    assert planless["best_calls"] == {"query_units": 1}
+    assert planless["expect_plan"].startswith("No checklist")
+    assert planned["best_calls"] == {
+        "query_units": 1,
+        "compute_income": 1,
+        "compute_noi": 1,
+        "compute_cap_rate": 1,
+    }
+    assert "create_plan once" in planned["expect_plan"]
 
 
 def test_planless_tool_budget_is_one_query_units():

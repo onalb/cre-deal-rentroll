@@ -64,12 +64,32 @@ def case_query(case: dict[str, Any], cases: list[dict[str, Any]]) -> str:
     return str(case["query"])
 
 
-def case_prompts(path: Path | None = None) -> list[dict[str, str]]:
-    """Case ids and the user prompt actually sent to the agent."""
+def _expect_plan(mode: str) -> str:
+    if mode == "planless":
+        return "No checklist. Do not call create_plan, update_plan, or update_plan_status."
+    if mode == "with_plan":
+        return "create_plan once, before any work tool."
+    return ""
+
+
+def case_prompts(path: Path | None = None) -> list[dict[str, Any]]:
+    """Case ids, the user prompt, and the expected checklist and tool counts."""
     cases = load_cases(path)
-    prompts: list[dict[str, str]] = []
+    prompts: list[dict[str, Any]] = []
     for case in cases:
-        prompts.append({"id": str(case["id"]), "query": case_query(case, cases)})
+        mode = str(case.get("mode") or "")
+        best = {str(name): int(n) for name, n in (case.get("best_calls") or {}).items()}
+        forbidden = [str(name) for name in (case.get("forbidden_tools") or [])]
+        prompts.append(
+            {
+                "id": str(case["id"]),
+                "query": case_query(case, cases),
+                "mode": mode,
+                "best_calls": best,
+                "forbidden_tools": forbidden,
+                "expect_plan": _expect_plan(mode),
+            }
+        )
     return prompts
 
 

@@ -81,11 +81,82 @@ function mergeRows(cases, summary) {
     ...(scores.get(row.id) || {}),
     id: row.id,
     query: row.query,
+    best_calls: row.best_calls || {},
+    forbidden_tools: row.forbidden_tools || [],
+    expect_plan: row.expect_plan || "",
   }));
   for (const row of summary) {
     if (!ids.has(row.id)) merged.push({ query: "", ...row });
   }
   return merged;
+}
+
+function toolExpectLines(best) {
+  return Object.entries(best || {}).map(([name, count]) => `${name} ×${count}`);
+}
+
+function ExpectBody({ row, kind }) {
+  if (kind === "plan") {
+    return <p>{row.expect_plan || "—"}</p>;
+  }
+  const lines = toolExpectLines(row.best_calls);
+  const banned = row.forbidden_tools || [];
+  return (
+    <>
+      {lines.length ? (
+        <ul>
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>—</p>
+      )}
+      {banned.length ? <p>Off the path: {banned.join(", ")}.</p> : null}
+    </>
+  );
+}
+
+function ExpectTip({ tipId, label, open, onOpen, onClose, align, children }) {
+  const nameRef = useRef(null);
+  const closeRef = useRef(null);
+
+  useEffect(() => {
+    if (open) closeRef.current?.focus();
+  }, [open]);
+
+  function close() {
+    onClose();
+    nameRef.current?.focus();
+  }
+
+  return (
+    <span className="case-anchor">
+      <button
+        ref={nameRef}
+        type="button"
+        className="case-name"
+        aria-expanded={open}
+        aria-controls={open ? tipId : undefined}
+        onClick={() => (open ? close() : onOpen())}
+      >
+        {label}
+      </button>
+      {open && (
+        <div
+          id={tipId}
+          className={align === "end" ? "case-tip case-tip-end" : "case-tip"}
+          role="dialog"
+          aria-label={typeof label === "string" ? label : "Expected"}
+        >
+          {children}
+          <button ref={closeRef} type="button" className="case-tip-close" onClick={close}>
+            Close
+          </button>
+        </div>
+      )}
+    </span>
+  );
 }
 
 function CaseCell({ row, open, onOpen, onClose }) {
@@ -228,6 +299,7 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
   const [casesNote, setCasesNote] = useState("Loading gold cases…");
   const [casesError, setCasesError] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [openTip, setOpenTip] = useState(null);
   const [openRun, setOpenRun] = useState(null);
 
   useEffect(() => {
@@ -287,15 +359,16 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
   }, [username]);
 
   useEffect(() => {
-    if (!openId && !openRun) return undefined;
+    if (!openId && !openTip && !openRun) return undefined;
     function onKey(ev) {
       if (ev.key !== "Escape") return;
       setOpenId(null);
+      setOpenTip(null);
       setOpenRun(null);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openId, openRun]);
+  }, [openId, openTip, openRun]);
 
   async function start(e) {
     e.preventDefault();
@@ -430,8 +503,46 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
               <th>C mean/Std</th>
               <th>R mean/Std</th>
               <th>Accuracy</th>
-              <th>Tool calls</th>
-              <th>Plan</th>
+              <th className={openTip === "header-tools" ? "case-open" : undefined}>
+                <ExpectTip
+                  tipId="header-tools"
+                  label="Tool calls"
+                  open={openTip === "header-tools"}
+                  onOpen={() => {
+                    setOpenId(null);
+                    setOpenTip("header-tools");
+                  }}
+                  onClose={() => setOpenTip(null)}
+                  align="end"
+                >
+                  {cases.map((row) => (
+                    <div key={row.id}>
+                      <p className="tip-label">{row.id}</p>
+                      <ExpectBody row={row} kind="tools" />
+                    </div>
+                  ))}
+                </ExpectTip>
+              </th>
+              <th className={openTip === "header-plan" ? "case-open" : undefined}>
+                <ExpectTip
+                  tipId="header-plan"
+                  label="Plan"
+                  open={openTip === "header-plan"}
+                  onOpen={() => {
+                    setOpenId(null);
+                    setOpenTip("header-plan");
+                  }}
+                  onClose={() => setOpenTip(null)}
+                  align="end"
+                >
+                  {cases.map((row) => (
+                    <div key={row.id}>
+                      <p className="tip-label">{row.id}</p>
+                      <ExpectBody row={row} kind="plan" />
+                    </div>
+                  ))}
+                </ExpectTip>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -447,7 +558,10 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
                   <CaseCell
                     row={row}
                     open={openId === row.id}
-                    onOpen={setOpenId}
+                    onOpen={(id) => {
+                      setOpenTip(null);
+                      setOpenId(id);
+                    }}
                     onClose={() => setOpenId(null)}
                   />
                   <td>{row.G ? `${row.G.n}/${row.runs}` : "—"}</td>
@@ -455,8 +569,35 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
                   <td>{meanStd(row.C)}</td>
                   <td>{meanStd(row.R)}</td>
                   <td>{ratio(row.accuracy_passed, row.runs)}</td>
-                  <td>{ratio(row.tool_calls_passed, row.runs)}</td>
-                  <td>{ratio(row.plan_passed, row.runs)}</td>
+                  <td className={openTip === `${row.id}:tools` ? "case-open" : undefined}>
+                    <ExpectTip
+                      tipId={`tools-${row.id}`}
+                      label={ratio(row.tool_calls_passed, row.runs)}
+                      open={openTip === `${row.id}:tools`}
+                      onOpen={() => {
+                        setOpenId(null);
+                        setOpenTip(`${row.id}:tools`);
+                      }}
+                      onClose={() => setOpenTip(null)}
+                    >
+                      <ExpectBody row={row} kind="tools" />
+                    </ExpectTip>
+                  </td>
+                  <td className={openTip === `${row.id}:plan` ? "case-open" : undefined}>
+                    <ExpectTip
+                      tipId={`plan-${row.id}`}
+                      label={ratio(row.plan_passed, row.runs)}
+                      open={openTip === `${row.id}:plan`}
+                      onOpen={() => {
+                        setOpenId(null);
+                        setOpenTip(`${row.id}:plan`);
+                      }}
+                      onClose={() => setOpenTip(null)}
+                      align="end"
+                    >
+                      <ExpectBody row={row} kind="plan" />
+                    </ExpectTip>
+                  </td>
                 </tr>
               ))
             )}
