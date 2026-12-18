@@ -15,7 +15,7 @@ from gold_eval.runner import (
     tools_match,
     xlsx_candidates,
 )
-from gold_eval.score import place_hit, score_accuracy, score_tool_calls
+from gold_eval.score import place_hit, score_accuracy, score_plan, score_tool_calls
 
 __all__ = [
     "MAX_RUNS",
@@ -29,6 +29,7 @@ __all__ = [
     "place_hit",
     "resolve_xlsx",
     "score_accuracy",
+    "score_plan",
     "score_stats",
     "score_tool_calls",
     "summarize",

@@ -23,11 +23,17 @@ _LABELS = {
     "in_place_monthly": "in-place monthly",
     "vacant_count": "vacant count",
     "mtm_count": "month-to-month",
+    "avg_sqft": "average unit size",
+    "noi": "NOI",
+    "implied_cap": "implied cap",
     "place": "place",
 }
 
 _STATE_ZIP = re.compile(r"\s+\b[A-Za-z]{2}\b(?:\s+\d{5}(?:-\d{4})?)?\s*$")
 _ZIP = re.compile(r"\s+\d{5}(?:-\d{4})?\s*$")
+
+
+_PLAN_TOOLS = frozenset({"create_plan", "update_plan", "update_plan_status"})
 
 
 def work_tools() -> frozenset[str]:
@@ -62,14 +68,65 @@ def score_tool_calls(case: dict[str, Any], called: list[str]) -> dict[str, Any]:
     banned = sorted(forbidden & set(counts))
     used = sum(counts.values())
     budget = sum(best.values())
+    tools: list[dict[str, Any]] = []
+    for name, need in best.items():
+        got = counts.get(name, 0)
+        tools.append({"name": name, "need": need, "got": got, "ok": got == need})
+    for name, got in counts.items():
+        if name not in best and got:
+            tools.append({"name": name, "need": 0, "got": got, "ok": False})
     return {
-        "ok": not missing and not extra and not banned,
+        "ok": all(row["ok"] for row in tools) and not banned and not missing and not extra,
         "used": used,
         "budget": budget,
         "counts": counts,
+        "tools": tools,
         "missing": missing,
         "extra": extra,
         "forbidden_used": banned,
+    }
+
+
+def score_plan(case: dict[str, Any], called: list[str]) -> dict[str, Any]:
+    """Planless skips the checklist. With Plan calls create_plan once, first."""
+    mode = str(case.get("mode") or "").strip()
+    names = [str(name) for name in called if str(name)]
+    plan_calls = [name for name in names if name in _PLAN_TOOLS]
+    create_count = sum(1 for name in names if name == "create_plan")
+    first_work = next((i for i, name in enumerate(names) if name in _WORK_TOOLS), None)
+    first_create = next((i for i, name in enumerate(names) if name == "create_plan"), None)
+    before_work = first_create is not None and (first_work is None or first_create < first_work)
+    if mode == "planless":
+        ok = not plan_calls
+        detail = (
+            "No checklist. The work tool ran on its own."
+            if ok
+            else f"Checklist tools ran: {', '.join(plan_calls)}."
+        )
+    elif mode == "with_plan":
+        ok = create_count == 1 and before_work
+        if ok:
+            detail = "create_plan ran once, before the work tools."
+        elif create_count == 0:
+            detail = "create_plan did not run."
+        elif not before_work:
+            detail = "A work tool ran before create_plan."
+        else:
+            detail = f"create_plan ran {create_count} times."
+    else:
+        return {
+            "ok": None,
+            "mode": mode,
+            "create_plan": create_count,
+            "before_work": before_work,
+            "detail": "",
+        }
+    return {
+        "ok": ok,
+        "mode": mode,
+        "create_plan": create_count,
+        "before_work": before_work,
+        "detail": detail,
     }
 
 
@@ -131,6 +188,8 @@ def _display_value(field: str, value: Any) -> str:
     if field == "occupancy_pct":
         shown = number * 100.0 if 0 <= number <= 1.0000001 else number
         return f"{shown:.2f}%"
+    if field == "implied_cap":
+        return f"{number * 100:.2f}%"
     if abs(number - round(number)) < 1e-9:
         return str(int(round(number)))
     text = f"{number:.2f}".rstrip("0").rstrip(".")
@@ -151,12 +210,37 @@ def _gold_answer(facts: list[dict[str, Any]]) -> str:
     return " · ".join(parts)
 
 
+def _computed_value(roll: Any, name: str, spec: dict[str, Any]) -> float | None:
+    """NOI and implied cap use the same formula as the deal tools."""
+    if roll is None or not hasattr(roll, "in_place_monthly"):
+        return None
+    monthly = getattr(roll, "in_place_monthly")
+    if monthly is None:
+        return None
+    annual = round(float(monthly) * 12, 2)
+    opex = spec.get("opex")
+    if name == "noi":
+        if opex is None:
+            return None
+        return round(annual - float(opex), 2)
+    if name == "implied_cap":
+        ask = spec.get("ask")
+        if opex is None or not ask:
+            return None
+        noi = round(annual - float(opex), 2)
+        return round(noi / float(ask), 6)
+    return None
+
+
 def score_accuracy(case: dict[str, Any], answer: str, roll: Any) -> dict[str, Any]:
     """Pass only when every gold fact is in the answer. No 1–5 score."""
     expect = case.get("expect") or {}
     fields = [str(name) for name in (expect.get("from_roll") or [])]
     place_from = str(expect.get("place_from") or "").strip()
-    if not fields and not place_from:
+    computed = expect.get("computed") or {}
+    if not isinstance(computed, dict):
+        computed = {}
+    if not fields and not place_from and not computed:
         return {"pass": None, "facts": [], "gold_answer": ""}
     facts: list[dict[str, Any]] = []
     for field in fields:
@@ -173,6 +257,17 @@ def score_accuracy(case: dict[str, Any], answer: str, roll: Any) -> dict[str, An
     if place_from:
         address = None if roll is None else getattr(roll, place_from, None)
         facts.append(_fact("place", place_hit(answer, address), _display_value("place", address)))
+    for name, spec in computed.items():
+        if not isinstance(spec, dict):
+            continue
+        value = _computed_value(roll, str(name), spec)
+        if value is None:
+            facts.append(_fact(str(name), False, "—"))
+            continue
+        hit = _answer_has_number(answer, value)
+        if str(name) == "implied_cap" and not hit:
+            hit = _answer_has_number(answer, value * 100.0)
+        facts.append(_fact(str(name), hit, _display_value(str(name), value)))
     if not facts:
         return {"pass": None, "facts": [], "gold_answer": ""}
     return {

@@ -51,12 +51,30 @@ export function runBrief(row) {
   }
   if (misses.length) wrong.push(`Missing from the gold answer: ${misses.join(", ")}.`);
 
+  const plan = row?.plan_check;
+  if (plan?.ok === true) {
+    well.push(plan.detail || "Plan check passed.");
+  } else if (plan?.ok === false) {
+    wrong.push(plan.detail || "Plan check failed.");
+  }
+
   const calls = row?.tool_calls;
   if (calls && calls.budget != null) {
+    const compared = (calls.tools || [])
+      .map((tool) => `${tool.name} ${tool.got}/${tool.need}`)
+      .join(", ");
     if (calls.ok) {
-      well.push(`Tool calls matched the budget of ${calls.budget}.`);
+      well.push(
+        compared
+          ? `Tool calls matched: ${compared}.`
+          : `Tool calls matched the budget of ${calls.budget}.`,
+      );
     } else {
-      const bits = [`Used ${calls.used} tool calls against a budget of ${calls.budget}.`];
+      const bits = [
+        compared
+          ? `Tool calls: ${compared}.`
+          : `Used ${calls.used} tool calls against a budget of ${calls.budget}.`,
+      ];
       if (calls.extra?.length) bits.push(`Extra: ${calls.extra.join(", ")}.`);
       if (calls.missing?.length) bits.push(`Missing tools: ${calls.missing.join(", ")}.`);
       wrong.push(bits.join(" "));

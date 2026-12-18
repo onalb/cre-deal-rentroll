@@ -8,7 +8,7 @@ from pathlib import Path
 from statistics import mean, stdev
 from typing import Any, Iterator
 
-from gold_eval.score import score_accuracy, score_tool_calls, slim_work_trace, work_tools
+from gold_eval.score import score_accuracy, score_plan, score_tool_calls, slim_work_trace, work_tools
 
 DISPLAY_NAME = "La Cordoba Rent Roll 04-20-21 (2) 164.xlsx"
 MAX_RUNS = 5
@@ -108,6 +108,7 @@ def summarize(order: list[str], rows_by_case: dict[str, list[dict[str, Any]]]) -
                 "R": score_stats([row.get("R") for row in rows]),
                 "accuracy_passed": sum(1 for row in rows if row.get("accuracy") is True),
                 "tool_calls_passed": sum(1 for row in rows if row.get("tools_ok")),
+                "plan_passed": sum(1 for row in rows if row.get("plan_ok") is True),
             }
         )
     return summary
@@ -132,9 +133,11 @@ def _run_row(
 ) -> dict[str, Any]:
     from cre_rentroll import turn_ctx
 
+    full = [str(row.get("name") or "") for row in (turn_ctx.traces() or [])]
     trace = slim_work_trace(turn_ctx.traces())
     names = [item["name"] for item in trace] or list(called)
     calls = score_tool_calls(case, names)
+    plan = score_plan(case, full or list(called))
     accuracy = score_accuracy(case, answer, roll)
     _bit, tok_in, tok_out = turn_ctx.llm_token_summary()
     return {
@@ -153,6 +156,8 @@ def _run_row(
         "gold_answer": accuracy.get("gold_answer") or "",
         "tools_ok": calls["ok"],
         "tool_calls": calls,
+        "plan_ok": plan["ok"],
+        "plan_check": plan,
         "tools_called": names,
         "prompt": case_query(case, cases),
         "answer": answer,

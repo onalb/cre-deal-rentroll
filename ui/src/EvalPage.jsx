@@ -24,7 +24,17 @@ function accuracyText(value) {
   return "—";
 }
 
-function toolRatio(row) {
+function planText(row) {
+  const check = row.plan_check;
+  if (!check || check.ok == null) return "—";
+  return check.detail || (check.ok ? "pass" : "miss");
+}
+
+function toolCompare(row) {
+  const tools = row.tool_calls?.tools;
+  if (tools?.length) {
+    return tools.map((tool) => `${tool.name} ${tool.got}/${tool.need}`).join(" · ");
+  }
   const tc = row.tool_calls;
   if (!tc || tc.budget == null) return "—";
   return `${tc.used}/${tc.budget}`;
@@ -33,9 +43,11 @@ function toolRatio(row) {
 function toolCallText(row) {
   const tc = row.tool_calls;
   if (!tc || tc.budget == null) return "—";
-  const bits = [`Best case is ${tc.budget}. This run used ${tc.used}.`];
+  const compared = toolCompare(row);
+  const bits = [compared];
   if (tc.extra?.length) bits.push(`Extra: ${tc.extra.join(", ")}.`);
   if (tc.missing?.length) bits.push(`Missing: ${tc.missing.join(", ")}.`);
+  if (tc.forbidden_used?.length) bits.push(`Off the path: ${tc.forbidden_used.join(", ")}.`);
   return bits.join(" ");
 }
 
@@ -155,6 +167,10 @@ function RunRecord({ row }) {
         <tr>
           <th>Plan</th>
           <td>{row.plan || "—"}</td>
+        </tr>
+        <tr>
+          <th>Plan check</th>
+          <td>{planText(row)}</td>
         </tr>
         <tr>
           <th>Tools</th>
@@ -377,9 +393,10 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
       <section className="eval-panel">
         <p className="lede">
           Each start uploads {FILE_NAME} through the same ingest as chat, then runs
-          Q1 and Multi-1. G, C, and R come from the live judge. Accuracy is a pass
-          or a miss against the gold facts. Tool calls compares the run with the
-          best-case budget.
+          Planless and With Plan. G, C, and R come from the live judge. Accuracy is a
+          pass or a miss against the gold facts. Tool calls compares the run with the
+          best-case count for each tool. Plan check is whether the turn skipped the checklist or
+          called create_plan once before any work tool.
         </p>
         <form onSubmit={start} className="row">
           <label>
@@ -414,12 +431,13 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
               <th>R mean/Std</th>
               <th>Accuracy</th>
               <th>Tool calls</th>
+              <th>Plan</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7}>
+                <td colSpan={8}>
                   {casesNote || "Means show up as runs finish."}
                 </td>
               </tr>
@@ -438,6 +456,7 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
                   <td>{meanStd(row.R)}</td>
                   <td>{ratio(row.accuracy_passed, row.runs)}</td>
                   <td>{ratio(row.tool_calls_passed, row.runs)}</td>
+                  <td>{ratio(row.plan_passed, row.runs)}</td>
                 </tr>
               ))
             )}
@@ -463,7 +482,9 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
                   {" · "}
                   accuracy {accuracyText(row.accuracy)}
                   {" · "}
-                  tool calls {toolRatio(row)}
+                  tool calls {toolCompare(row)}
+                  {" · "}
+                  plan {accuracyText(row.plan_ok)}
                   {" · "}
                   {timeText(row)}
                   {row.error ? ` · ${row.error}` : ""}

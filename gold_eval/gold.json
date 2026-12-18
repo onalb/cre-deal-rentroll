@@ -1,22 +1,39 @@
 {
   "cases": [
     {
-      "id": "Q1",
-      "query": "Abstract this rent roll: unit count, occupancy, in-place monthly income, vacant count, MTM if present. Cite computed totals. Do not geocode or search.",
-      "best_calls": {"query_units": 1, "compute_income": 1},
-      "forbidden_tools": ["osm_geocode", "web_search"],
+      "id": "Planless",
+      "mode": "planless",
+      "query": "What's the unit count?",
+      "best_calls": {"query_units": 1},
+      "forbidden_tools": [
+        "osm_geocode",
+        "web_search",
+        "compute_income",
+        "compute_noi",
+        "compute_cap_rate",
+        "ask_prediction_agent"
+      ],
       "expect": {
-        "from_roll": ["unit_count", "occupancy_pct", "in_place_monthly", "vacant_count", "mtm_count"]
+        "from_roll": ["unit_count"]
       }
     },
     {
-      "id": "Multi-1",
-      "query": "Where is this property? Can you put it on a map, and how many units are vacant, and what is occupancy?",
-      "best_calls": {"query_units": 1, "osm_geocode": 1},
-      "forbidden_tools": ["web_search", "compute_income", "compute_noi", "compute_cap_rate", "ask_prediction_agent"],
+      "id": "With Plan",
+      "mode": "with_plan",
+      "query": "Give me the average unit size, the in-place monthly income, NOI with $400,000 of annual operating expenses, and the implied cap rate at a $12,000,000 ask.",
+      "best_calls": {
+        "query_units": 1,
+        "compute_income": 1,
+        "compute_noi": 1,
+        "compute_cap_rate": 1
+      },
+      "forbidden_tools": ["osm_geocode", "web_search", "ask_prediction_agent"],
       "expect": {
-        "from_roll": ["vacant_count", "occupancy_pct"],
-        "place_from": "suggested_address"
+        "from_roll": ["avg_sqft", "in_place_monthly"],
+        "computed": {
+          "noi": {"opex": 400000},
+          "implied_cap": {"opex": 400000, "ask": 12000000}
+        }
       }
     }
   ]

@@ -5,6 +5,7 @@ from gold_eval import (
     load_cases,
     place_hit,
     score_accuracy,
+    score_plan,
     score_stats,
     score_tool_calls,
     summarize,
@@ -25,9 +26,11 @@ def _roll(**kwargs):
     return SimpleNamespace(**base)
 
 
-def test_gold_file_has_q1_and_multi_1():
-    ids = [case["id"] for case in load_cases()]
-    assert ids == ["Q1", "Multi-1"]
+def test_gold_file_has_planless_and_with_plan():
+    cases = load_cases()
+    assert [case["id"] for case in cases] == ["Planless", "With Plan"]
+    assert cases[0]["mode"] == "planless"
+    assert cases[1]["mode"] == "with_plan"
 
 
 def test_case_prompts_are_the_questions_sent():
@@ -35,95 +38,141 @@ def test_case_prompts_are_the_questions_sent():
     prompts = case_prompts()
     assert [row["id"] for row in prompts] == [case["id"] for case in cases]
     by_id = {row["id"]: row["query"] for row in prompts}
-    assert by_id["Q1"] == cases[0]["query"]
-    assert "map" in by_id["Multi-1"]
-    assert "vacant" in by_id["Multi-1"]
+    assert by_id["Planless"] == "What's the unit count?"
+    assert by_id["With Plan"] == (
+        "Give me the average unit size, the in-place monthly income, "
+        "NOI with $400,000 of annual operating expenses, and the implied cap rate "
+        "at a $12,000,000 ask."
+    )
 
 
-def test_q1_tool_budget_ignores_score_gcr():
-    q1 = load_cases()[0]
-    ok = score_tool_calls(q1, ["query_units", "compute_income", "score_gcr"])
+def test_planless_tool_budget_is_one_query_units():
+    case = load_cases()[0]
+    ok = score_tool_calls(case, ["query_units", "score_gcr"])
     assert ok["ok"] is True
-    assert ok["used"] == 2
-    assert ok["budget"] == 2
-    repeat = score_tool_calls(q1, ["query_units", "query_units", "compute_income"])
+    assert ok["used"] == 1
+    assert ok["budget"] == 1
+    assert ok["tools"] == [{"name": "query_units", "need": 1, "got": 1, "ok": True}]
+    repeat = score_tool_calls(case, ["query_units", "query_units"])
     assert repeat["ok"] is False
-    assert repeat["used"] == 3
+    assert repeat["used"] == 2
     assert repeat["extra"] == ["query_units"]
-    missed = score_tool_calls(q1, ["query_units"])
-    assert missed["missing"] == ["compute_income"]
-    banned = score_tool_calls(q1, ["query_units", "compute_income", "osm_geocode"])
+    assert repeat["tools"][0] == {"name": "query_units", "need": 1, "got": 2, "ok": False}
+    income = score_tool_calls(case, ["query_units", "compute_income"])
+    assert income["extra"] == ["compute_income"]
+    banned = score_tool_calls(case, ["query_units", "osm_geocode"])
     assert banned["forbidden_used"] == ["osm_geocode"]
     assert banned["extra"] == ["osm_geocode"]
 
 
-def test_multi_1_budget_is_one_geocode_and_one_query():
-    case = next(row for row in load_cases() if row["id"] == "Multi-1")
-    ok = score_tool_calls(case, ["osm_geocode", "query_units"])
+def test_with_plan_budget_is_the_four_underwriting_tools():
+    case = next(row for row in load_cases() if row["id"] == "With Plan")
+    ok = score_tool_calls(
+        case,
+        ["query_units", "compute_income", "compute_noi", "compute_cap_rate", "score_gcr"],
+    )
     assert ok["ok"] is True
-    assert ok["budget"] == 2
-    extra = score_tool_calls(case, ["osm_geocode", "osm_geocode", "query_units"])
+    assert ok["used"] == 4
+    assert ok["budget"] == 4
+    assert [(row["name"], row["got"], row["need"]) for row in ok["tools"]] == [
+        ("query_units", 1, 1),
+        ("compute_income", 1, 1),
+        ("compute_noi", 1, 1),
+        ("compute_cap_rate", 1, 1),
+    ]
+    extra = score_tool_calls(
+        case,
+        ["query_units", "compute_income", "compute_noi", "compute_noi", "compute_cap_rate"],
+    )
     assert extra["ok"] is False
-    assert extra["used"] == 3
-    assert extra["extra"] == ["osm_geocode"]
-    search = score_tool_calls(case, ["query_units", "osm_geocode", "web_search"])
+    assert extra["extra"] == ["compute_noi"]
+    search = score_tool_calls(
+        case,
+        ["query_units", "compute_income", "compute_noi", "compute_cap_rate", "web_search"],
+    )
     assert search["forbidden_used"] == ["web_search"]
 
 
-def test_q1_accuracy_accepts_percent_and_requires_every_fact():
-    q1 = load_cases()[0]
-    roll = _roll()
-    hit = score_accuracy(
-        q1,
-        "10 units, occupancy 90%, in-place monthly $1,000, 1 vacant, 2 month-to-month.",
-        roll,
-    )
+def test_planless_accuracy_is_the_unit_count():
+    case = load_cases()[0]
+    hit = score_accuracy(case, "The rent roll has 10 units.", _roll())
     assert hit["pass"] is True
-    assert hit["gold_answer"] == (
-        "unit count 10 · occupancy 90.00% · in-place monthly 1000 · "
-        "vacant count 1 · month-to-month 2"
-    )
-    fraction = score_accuracy(
-        q1,
-        "10 units, occupancy 0.9, in-place monthly 1000, 1 vacant, 2 MTM.",
-        roll,
-    )
-    assert fraction["pass"] is True
-    missed = score_accuracy(
-        q1,
-        "10 units, occupancy 90%, in-place monthly $1,000, 1 vacant.",
-        roll,
-    )
+    assert hit["gold_answer"] == "unit count 10"
+    missed = score_accuracy(case, "Occupancy is 90%.", _roll())
     assert missed["pass"] is False
-    labels = {fact["label"]: fact["hit"] for fact in missed["facts"]}
-    assert labels["month-to-month"] is False
-    assert labels["unit count"] is True
+    assert missed["facts"][0]["hit"] is False
 
 
-def test_q1_skips_month_to_month_when_the_roll_has_none():
-    q1 = load_cases()[0]
-    scored = score_accuracy(
-        q1,
-        "10 units, occupancy 90%, in-place monthly $1,000, 1 vacant.",
-        _roll(mtm_count=0),
-    )
+def test_month_to_month_is_skipped_when_the_roll_has_none():
+    case = {"expect": {"from_roll": ["unit_count", "mtm_count"]}}
+    scored = score_accuracy(case, "10 units.", _roll(mtm_count=0))
     assert scored["pass"] is True
     assert "month-to-month" not in {fact["label"] for fact in scored["facts"]}
 
 
-def test_multi_1_accuracy_needs_the_place():
-    case = next(row for row in load_cases() if row["id"] == "Multi-1")
-    roll = _roll()
-    numbers = "1 vacant and occupancy 90%."
-    assert score_accuracy(case, numbers, roll)["pass"] is False
-    city = score_accuracy(case, numbers + " The property is in Austin.", roll)
-    assert city["pass"] is True
-    assert city["gold_answer"] == (
-        "vacant count 1 · occupancy 90.00% · "
-        "place 100 Congress Ave, Austin, TX 78701"
+def test_planless_rejects_a_checklist():
+    case = load_cases()[0]
+    ok = score_plan(case, ["query_units", "score_gcr"])
+    assert ok["ok"] is True
+    planned = score_plan(case, ["create_plan", "query_units"])
+    assert planned["ok"] is False
+    assert "create_plan" in planned["detail"]
+
+
+def test_with_plan_requires_create_plan_before_work():
+    case = next(row for row in load_cases() if row["id"] == "With Plan")
+    ok = score_plan(
+        case,
+        [
+            "create_plan",
+            "query_units",
+            "update_plan_status",
+            "compute_income",
+            "compute_noi",
+            "compute_cap_rate",
+        ],
     )
-    street = score_accuracy(case, numbers + " It is at 100 Congress Ave.", roll)
-    assert street["pass"] is True
+    assert ok["ok"] is True
+    assert ok["before_work"] is True
+    skipped = score_plan(case, ["query_units", "osm_geocode"])
+    assert skipped["ok"] is False
+    assert skipped["detail"] == "create_plan did not run."
+    late = score_plan(case, ["query_units", "create_plan", "osm_geocode"])
+    assert late["ok"] is False
+    assert late["detail"] == "A work tool ran before create_plan."
+    twice = score_plan(case, ["create_plan", "query_units", "create_plan", "osm_geocode"])
+    assert twice["ok"] is False
+    assert twice["detail"] == "create_plan ran 2 times."
+
+
+def test_with_plan_accuracy_needs_size_income_noi_and_cap():
+    case = next(row for row in load_cases() if row["id"] == "With Plan")
+    roll = _roll(avg_sqft=850, in_place_monthly=100_000)
+    hit = score_accuracy(
+        case,
+        "Average unit size is 850 sqft. In-place monthly income is $100,000. "
+        "NOI is $800,000. The implied cap rate is 6.67%.",
+        roll,
+    )
+    assert hit["pass"] is True
+    assert hit["gold_answer"] == (
+        "average unit size 850 · in-place monthly 100000 · NOI 800000 · implied cap 6.67%"
+    )
+    ratio = score_accuracy(
+        case,
+        "Average unit size 850, in-place monthly 100000, NOI 800000, cap 0.066667.",
+        roll,
+    )
+    assert ratio["pass"] is True
+    missed = score_accuracy(
+        case,
+        "Average unit size 850, in-place monthly $100,000, NOI $800,000.",
+        roll,
+    )
+    assert missed["pass"] is False
+    labels = {fact["label"]: fact["hit"] for fact in missed["facts"]}
+    assert labels["implied cap"] is False
+    assert labels["NOI"] is True
     assert place_hit("Nowhere in particular.", roll.suggested_address) is False
 
 
@@ -132,8 +181,8 @@ def test_summarize_counts_accuracy_and_tool_calls():
         ["Q1"],
         {
             "Q1": [
-                {"G": 5, "C": 5, "R": 5, "accuracy": True, "tools_ok": True},
-                {"G": 4, "C": 5, "R": 5, "accuracy": False, "tools_ok": False},
+                {"G": 5, "C": 5, "R": 5, "accuracy": True, "tools_ok": True, "plan_ok": True},
+                {"G": 4, "C": 5, "R": 5, "accuracy": False, "tools_ok": False, "plan_ok": False},
             ]
         },
     )
@@ -141,6 +190,7 @@ def test_summarize_counts_accuracy_and_tool_calls():
     assert row["runs"] == 2
     assert row["accuracy_passed"] == 1
     assert row["tool_calls_passed"] == 1
+    assert row["plan_passed"] == 1
     assert row["G"]["n"] == 2
 
 
