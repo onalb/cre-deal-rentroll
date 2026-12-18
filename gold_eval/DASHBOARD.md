@@ -20,9 +20,9 @@ Accuracy `2/3` means two runs stated every gold fact. Tool calls `2/3` means two
 | Planless | 1 of 3 | 5 | 5 | 5 | pass | query_units 1/1 | pass | 8.4s | in 4200 · out 220 |
 | Planless | 2 of 3 | 5 | 5 | 5 | pass | query_units 1/1 | pass | 8.1s | in 4180 · out 210 |
 | Planless | 3 of 3 | 5 | 5 | 5 | pass | query_units 1/1 | pass | 9.0s | in 4310 · out 240 |
-| With Plan | 1 of 3 | 5 | 5 | 5 | pass | query_units 1/1 · compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 1/1 | pass | 22.4s | in 9100 · out 880 |
-| With Plan | 2 of 3 | 5 | 4 | 5 | miss | query_units 1/1 · compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 0/1 | pass | 19.1s | in 8700 · out 740 |
-| With Plan | 3 of 3 | 4 | 5 | 5 | pass | query_units 1/1 · compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 1/1 | pass | 23.0s | in 9400 · out 910 |
+| With Plan | 1 of 3 | 5 | 5 | 5 | pass | compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 1/1 | pass | 22.4s | in 9100 · out 880 |
+| With Plan | 2 of 3 | 5 | 4 | 5 | miss | compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 0/1 | pass | 19.1s | in 8700 · out 740 |
+| With Plan | 3 of 3 | 4 | 5 | 5 | pass | compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 1/1 | pass | 23.0s | in 9400 · out 910 |
 
 ## Planless · run 1
 
@@ -41,8 +41,8 @@ Accuracy `2/3` means two runs stated every gold fact. Tool calls `2/3` means two
 | Prompt | Give me the average unit size, the in-place monthly income, NOI with $400,000 of annual operating expenses, and the implied cap rate at a $12,000,000 ask. |
 | Gold answer | average unit size · in-place monthly · NOI · implied cap |
 | Plan check | create_plan ran once, before the work tools. |
-| Tools | `query_units` ×1 · `compute_income` ×1 · `compute_noi` ×1 |
-| Tool calls | query_units 1/1 · compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 0/1 |
+| Tools | `compute_income` ×1 · `compute_noi` ×1 |
+| Tool calls | compute_income 1/1 · compute_noi 1/1 · compute_cap_rate 0/1 |
 
 ## Gold responses
 
@@ -67,6 +67,6 @@ Give me the average unit size, the in-place monthly income, NOI with $400,000 of
 | --- | --- |
 | Facts from the roll | average unit size, in-place monthly income |
 | Computed | NOI = annualized in-place income − $400,000; implied cap = NOI / $12,000,000 |
-| Best-case tool calls | `query_units` ×1, `compute_income` ×1, `compute_noi` ×1, `compute_cap_rate` ×1 |
+| Best-case tool calls | `compute_income` ×1, `compute_noi` ×1, `compute_cap_rate` ×1 |
 | Checklist | `create_plan` once, before any work tool |
 | Off the path | `osm_geocode`, `web_search`, `ask_prediction_agent` |

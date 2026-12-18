@@ -153,6 +153,7 @@ def compute_income(
         "unit_count": roll.unit_count,
         "occupancy_pct": occ_pct,
         "mean_occupied_rent": mean_occ,
+        "avg_sqft": mean_positive_sqft(roll.units),
         "vacant_asking_monthly": vacant_asking,
         "estimated_full_occupancy_monthly": full_occ,
         "estimated_full_occupancy_method": full_occ_method,

@@ -503,46 +503,8 @@ export default function EvalPage({ username, onBack, hidden = false, versions = 
               <th>C mean/Std</th>
               <th>R mean/Std</th>
               <th>Accuracy</th>
-              <th className={openTip === "header-tools" ? "case-open" : undefined}>
-                <ExpectTip
-                  tipId="header-tools"
-                  label="Tool calls"
-                  open={openTip === "header-tools"}
-                  onOpen={() => {
-                    setOpenId(null);
-                    setOpenTip("header-tools");
-                  }}
-                  onClose={() => setOpenTip(null)}
-                  align="end"
-                >
-                  {cases.map((row) => (
-                    <div key={row.id}>
-                      <p className="tip-label">{row.id}</p>
-                      <ExpectBody row={row} kind="tools" />
-                    </div>
-                  ))}
-                </ExpectTip>
-              </th>
-              <th className={openTip === "header-plan" ? "case-open" : undefined}>
-                <ExpectTip
-                  tipId="header-plan"
-                  label="Plan"
-                  open={openTip === "header-plan"}
-                  onOpen={() => {
-                    setOpenId(null);
-                    setOpenTip("header-plan");
-                  }}
-                  onClose={() => setOpenTip(null)}
-                  align="end"
-                >
-                  {cases.map((row) => (
-                    <div key={row.id}>
-                      <p className="tip-label">{row.id}</p>
-                      <ExpectBody row={row} kind="plan" />
-                    </div>
-                  ))}
-                </ExpectTip>
-              </th>
+              <th>Tool calls</th>
+              <th>Plan</th>
             </tr>
           </thead>
           <tbody>

@@ -710,6 +710,9 @@ def create_plan(tasks: str) -> str:
     Extra query_units only to list a filtered subset of unit rows, not
     to re-fetch counts. compute_income still for in-place monthly $. Use
     counts for existence/yes-no rather than extra checklist items.
+    Average unit size with in-place income, NOI, and an implied cap rate is
+    compute_income, compute_noi, and compute_cap_rate. Do not add query_units.
+    Average unit size on that ask is avg_sqft on the compute_income JSON.
 
     What: `tasks` is a numbered checklist (string, JSON list, or items with status).
     How: Stores the list and emits the initial plan.     A second call is rejected.
@@ -980,9 +983,12 @@ def compute_income(vacant_fill_rent: float | None = None) -> str:
     How: POST the one MCP tool compute_income.
     in_place_monthly is occupied units only; vacant in-place is zero.
     Return JSON with monthly, annualized, occupied_count, vacant_count,
-    occupancy_pct, mtm_count (units on month-to-month leases),
+    occupancy_pct, mtm_count (units on month-to-month leases), avg_sqft
+    (mean of units with sqft>0),
     mean_occupied_rent, vacant_asking_monthly, and
-    estimated_full_occupancy_monthly. If vacant_fill_rent is set, also return
+    estimated_full_occupancy_monthly. When the ask is average unit size
+    with in-place income, NOI, and cap, cite avg_sqft here and do not
+    call query_units. If vacant_fill_rent is set, also return
     vacant_fill_monthly, vacant_fill_annual, scenario_full_occupancy_monthly,
     and scenario_full_occupancy_annual (in_place + vacant_count × fill).
     For hypothetical full occupancy, cite estimated_full_occupancy_monthly —

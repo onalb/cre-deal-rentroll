@@ -22,7 +22,6 @@
       "mode": "with_plan",
       "query": "Give me the average unit size, the in-place monthly income, NOI with $400,000 of annual operating expenses, and the implied cap rate at a $12,000,000 ask.",
       "best_calls": {
-        "query_units": 1,
         "compute_income": 1,
         "compute_noi": 1,
         "compute_cap_rate": 1

@@ -43,3 +43,4 @@ def test_agentcore_query_units_uses_the_page_roll(monkeypatch):
     income = json.loads(compute_income())
     assert income["in_place_monthly"] == 3000.0
     assert income["vacant_count"] == 1
+    assert income["avg_sqft"] == 500.0

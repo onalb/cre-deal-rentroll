@@ -62,7 +62,6 @@ def test_case_prompts_are_the_questions_sent():
     assert planless["best_calls"] == {"query_units": 1}
     assert planless["expect_plan"].startswith("No checklist")
     assert planned["best_calls"] == {
-        "query_units": 1,
         "compute_income": 1,
         "compute_noi": 1,
         "compute_cap_rate": 1,
@@ -106,30 +105,35 @@ def test_planless_tool_budget_is_one_query_units():
     assert banned["extra"] == ["osm_geocode"]
 
 
-def test_with_plan_budget_is_the_four_underwriting_tools():
+def test_with_plan_budget_is_income_noi_and_cap():
     case = next(row for row in load_cases() if row["id"] == "With Plan")
     ok = score_tool_calls(
         case,
-        ["query_units", "compute_income", "compute_noi", "compute_cap_rate", "score_gcr"],
+        ["compute_income", "compute_noi", "compute_cap_rate", "score_gcr"],
     )
     assert ok["ok"] is True
-    assert ok["used"] == 4
-    assert ok["budget"] == 4
+    assert ok["used"] == 3
+    assert ok["budget"] == 3
     assert [(row["name"], row["got"], row["need"]) for row in ok["tools"]] == [
-        ("query_units", 1, 1),
         ("compute_income", 1, 1),
         ("compute_noi", 1, 1),
         ("compute_cap_rate", 1, 1),
     ]
     extra = score_tool_calls(
         case,
-        ["query_units", "compute_income", "compute_noi", "compute_noi", "compute_cap_rate"],
+        ["compute_income", "compute_noi", "compute_noi", "compute_cap_rate"],
     )
     assert extra["ok"] is False
     assert extra["extra"] == ["compute_noi"]
+    units = score_tool_calls(
+        case,
+        ["query_units", "compute_income", "compute_noi", "compute_cap_rate"],
+    )
+    assert units["ok"] is False
+    assert units["extra"] == ["query_units"]
     search = score_tool_calls(
         case,
-        ["query_units", "compute_income", "compute_noi", "compute_cap_rate", "web_search"],
+        ["compute_income", "compute_noi", "compute_cap_rate", "web_search"],
     )
     assert search["forbidden_used"] == ["web_search"]
 

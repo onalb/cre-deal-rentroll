@@ -31,13 +31,13 @@ services:
     environment:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
-      AWS_PROFILE: cre-local
       # In-compose Dynamo. To reuse ML-interview-dynamo-db instead, join
       # ml-interview-net and set DDB_ENDPOINT=http://ML-interview-dynamo-db:8000
       DDB_ENDPOINT: http://dynamodb:8000
       DDB_TABLE: ml_interview
       AWS_REGION: us-east-1
-      AWS_SDK_LOAD_CONFIG: "1"
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
       GOLD_EVAL_XLSX: /app/gold_eval/lacordoba.xlsx
       GOLD_EVAL_CASES: /app/gold_eval/gold.json
       # Skills HTTP. Local tool calls hit the local gateway (override MCP_URL
