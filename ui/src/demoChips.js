@@ -1,9 +1,5 @@
 export function fillChipPrompt(prompt, vault) {
   const raw = String(prompt || "");
-  // Occupancy-only chip: leave {{Property Name}} for the user to complete.
-  if (raw.includes("{{Property Name}}")) {
-    return raw;
-  }
   const name = vault?.property_name || "this property";
   const asOf = vault?.as_of || "the roll as-of";
   return raw.replaceAll("{property_name}", name).replaceAll("{as_of}", asOf);
@@ -29,8 +25,8 @@ export const DEMO_CHIPS = [
     id: "predict_occupancy_only",
     line: 1,
     level: "predict-ok",
-    label: "Predict occupancy",
-    prompt: "What occupancy do you predict for {{Property Name}}",
+    label: "Predict vacancy",
+    prompt: "What's the predicted vacancy for ",
   },
   {
     id: "weather",

@@ -79,18 +79,15 @@ assert.equal(areaValue.level, "medium");
 assert.equal(areaValue.prompt, "What's the average property value in that area?");
 
 const predictOnly = DEMO_CHIPS.find((c) => c.id === "predict_occupancy_only");
-assert.equal(predictOnly.label, "Predict occupancy");
+assert.equal(predictOnly.label, "Predict vacancy");
 assert.equal(predictOnly.level, "predict-ok");
-assert.equal(
-  predictOnly.prompt,
-  "What occupancy do you predict for {{Property Name}}",
-);
+assert.equal(predictOnly.prompt, "What's the predicted vacancy for ");
 assert.doesNotMatch(predictOnly.prompt, /as of/i);
 assert.doesNotMatch(predictOnly.prompt, /\{property_name\}|\{as_of\}/);
 assert.doesNotMatch(predictOnly.prompt, /expir|MTM|income at risk|loss-to-lease/i);
 assert.equal(
   fillChipPrompt(predictOnly.prompt, { property_name: "La Cordoba", as_of: "2024-06-01" }),
-  "What occupancy do you predict for {{Property Name}}",
+  "What's the predicted vacancy for ",
 );
 assert.equal("searchFail" in predictOnly, false);
 
