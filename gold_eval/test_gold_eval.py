@@ -70,6 +70,23 @@ def test_case_prompts_are_the_questions_sent():
     assert "create_plan once" in planned["expect_plan"]
 
 
+def test_eval_cases_route_returns_tool_counts_and_plan():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from gold_eval.routes import router
+
+    app = FastAPI()
+    app.include_router(router)
+    res = TestClient(app).get("/api/eval/cases", headers={"X-Username": "analyst2"})
+    assert res.status_code == 200
+    by_id = {row["id"]: row for row in res.json()}
+    assert by_id["Planless"]["best_calls"] == {"query_units": 1}
+    assert by_id["Planless"]["expect_plan"].startswith("No checklist")
+    assert by_id["With Plan"]["best_calls"]["compute_cap_rate"] == 1
+    assert "create_plan once" in by_id["With Plan"]["expect_plan"]
+
+
 def test_planless_tool_budget_is_one_query_units():
     case = load_cases()[0]
     ok = score_tool_calls(case, ["query_units", "score_gcr"])

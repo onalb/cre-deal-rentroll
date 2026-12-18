@@ -33,7 +33,7 @@ def _sse_pack(event: str, data: dict[str, Any]) -> bytes:
 
 
 @router.get("/api/eval/cases")
-def eval_cases(x_username: str | None = Header(default=None)) -> list[dict[str, str]]:
+def eval_cases(x_username: str | None = Header(default=None)) -> list[dict[str, Any]]:
     _user(x_username)
     return case_prompts()
 

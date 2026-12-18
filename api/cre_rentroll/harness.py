@@ -240,6 +240,34 @@ def run_task(
     session_id: str = "",
 ) -> ChatOutcome:
     from cre_rentroll.agentcore_client import invoke_run_task, should_invoke_remote
+    from cre_rentroll.trained_catalog import catalog_answer, catalog_kind
+
+    # Removal and the trained-property list are the vacancy fit store.
+    # Answer them before the scope model, which has no delete tool and was
+    # filling both turns from chat memory.
+    if catalog_kind(message):
+        turn_ctx.set_chat_session(session_id)
+        traces = turn_ctx.reset_turn(username)
+        turn_ctx.set_eval_query(user_visible(message))
+        text = catalog_answer(message) or "No properties are trained yet."
+        outcome = ChatOutcome(
+            kind="answer",
+            text=text,
+            stop_reason="trained_catalog",
+            tools_called=["ask_prediction_agent"],
+        )
+        from cre_rentroll.chat_memory import load as load_chat
+
+        _persist(
+            username,
+            load_chat(turn_ctx.chat_session(), username=username),
+            user_visible(message),
+            outcome,
+            "",
+            traces,
+            record_trace=False,
+        )
+        return outcome
 
     turn_ctx.set_chat_session(session_id)
     if should_invoke_remote() and not skip_scope:

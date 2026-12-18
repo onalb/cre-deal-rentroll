@@ -106,6 +106,10 @@ def single_tool_intent(
     """
     text = (message or "").strip()
     must_plan = bool(_MUST_PLAN_RE.search(text)) if text else False
+    from cre_rentroll.trained_catalog import catalog_kind
+
+    if text and catalog_kind(text) and not must_plan:
+        return "ask_prediction_agent"
     forward = bool(_FORWARD_RE.search(text)) if text else False
     if predict_followup and not is_current_book(text):
         forward = True
@@ -209,7 +213,13 @@ def _message_asks_for(name: str, text: str, *, predict_followup: bool) -> bool:
             return True
         return definition and not this_roll
     if name == "ask_prediction_agent":
-        return forward or (predict_followup and not is_current_book(text))
+        from cre_rentroll.trained_catalog import catalog_kind
+
+        return (
+            forward
+            or catalog_kind(text) is not None
+            or (predict_followup and not is_current_book(text))
+        )
     if name == "publish_memo":
         return bool(_MEMO_RE.search(text))
     return True
