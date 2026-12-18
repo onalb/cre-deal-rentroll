@@ -35,7 +35,7 @@ Two parsers:
 ```text
 pip install -e .
 cre-rentroll ingest "C:\Users\burak\Desktop\ML Interview\La Cordoba Rent Roll 04-20-21 (2) 164.csv"
-cre-rentroll ingest "C:\Users\burak\Desktop\ML Interview\RentRoll-Bay View Gardens Apartments-20210930-040414 - 250.csv"
+cre-rentroll ingest "path\to\RentRoll-<property>-<yyyymmdd>-<hhmmss> - <units>.csv"
 cre-rentroll ingest "C:\Users\burak\Desktop\ML Interview\RentRoll-Chambers Hill Elementary School-20231024-180834 - 252.csv"
 cre-rentroll deals
 ```

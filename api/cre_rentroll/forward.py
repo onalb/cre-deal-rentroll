@@ -13,39 +13,60 @@ import json
 import re
 from typing import Any, Callable
 
-# Rent-roll file stems often append an as-of stamp and a unit count.
+# Rent-roll file stems often start with RentRoll- and append an as-of stamp
+# and a unit count. Those are the same building as the trained property name.
 _FILE_STAMP = re.compile(r"-\d{8}-\d{6}(?:\s*-\s*\d+)?$")
 _FILE_COUNT = re.compile(r"\s+\(\s*\d+\s*units?\s*\)$", re.I)
 _FILE_TAIL_COUNT = re.compile(r"\s+-\s+\d+$")
+_FILE_PREFIX = re.compile(r"^rentroll-", re.I)
+_RENT_ROLL_TAIL = re.compile(r"\s+rent roll\s+\d{1,2}-\d{1,2}-\d{2,4}\b.*$", re.I)
 _PREDICT_ASK = re.compile(r"predict|forecast|expir|month-to-month|\bmtm\b|occupancy", re.I)
 
 
 def property_label(name: str) -> str:
     """Building words from a file property name.
 
-    'Bay View Gardens Apartments-20210930-040414 - 250' is Bay View Gardens
-    Apartments. Extra dates and counts are not a different property.
+    A leading export prefix, an as-of stamp, and a trailing unit count are the
+    same building as the name they wrap.
     """
     text = (name or "").strip()
     text = _FILE_STAMP.sub("", text).strip()
     text = _FILE_COUNT.sub("", text).strip()
     text = _FILE_TAIL_COUNT.sub("", text).strip()
+    text = _RENT_ROLL_TAIL.sub("", text).strip()
+    text = _FILE_PREFIX.sub("", text).strip()
     return text or (name or "").strip()
+
+
+def _use_building_name(asked: str, raw: str, label: str) -> str:
+    """Replace a file stem in the question with the building name."""
+    if raw and raw.lower() != label.lower() and raw.lower() in asked.lower():
+        asked = re.sub(re.escape(raw), label, asked, count=1, flags=re.I)
+    prefixed = re.compile(
+        rf"rentroll-\s*{re.escape(label)}(?:-\d{{8}}-\d{{6}}(?:\s*-\s*\d+)?)?",
+        re.I,
+    )
+    asked = prefixed.sub(label, asked)
+    titled = re.compile(
+        rf"{re.escape(label)}\s+rent roll\s+\d{{1,2}}-\d{{1,2}}-\d{{2,4}}\b[^?]*",
+        re.I,
+    )
+    return titled.sub(label, asked)
 
 
 def with_session_building(question: str, property_name: str) -> str:
     """Name the session building on a prediction ask that left it out.
 
     A follow-up that is only a floor plan stays unchanged. A question that
-    already names some other building stays unchanged.
+    already names some other building stays unchanged. A RentRoll- file name
+    for this building is rewritten to the building name.
     """
     label = property_label(property_name)
     asked = (question or "").strip()
     raw = (property_name or "").strip()
     if not label:
         return asked
-    if raw and raw.lower() != label.lower() and raw.lower() in asked.lower():
-        return re.sub(re.escape(raw), label, asked, count=1, flags=re.I)
+    asked = _use_building_name(asked, raw, label)
     if label.lower() in asked.lower():
         return asked
     if not asked:

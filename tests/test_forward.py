@@ -302,11 +302,22 @@ def test_prediction_question_uses_the_file_building_name(monkeypatch):
     from cre_rentroll.schemas import CanonicalRentRoll, UnitRow
     from cre_rentroll.vault import save_roll
 
-    stem = "Bay View Gardens Apartments-20210930-040414 - 250"
-    assert property_label(stem) == "Bay View Gardens Apartments"
+    stem = "North Court-20240101-120000 - 10"
+    assert property_label(stem) == "North Court"
+    rentroll = "RentRoll-North Court-20240101-120000 - 10"
+    assert property_label(rentroll) == "North Court"
+    titled = "North Court Rent Roll 04-20-21 (2) 10"
+    assert property_label(titled) == "North Court"
+    assert (
+        with_session_building(
+            "What's the predicted vacancy for RentRoll-North Court?",
+            rentroll,
+        )
+        == "What's the predicted vacancy for North Court?"
+    )
     assert (
         with_session_building("What occupancy do you predict?", stem)
-        == "What occupancy do you predict for Bay View Gardens Apartments?"
+        == "What occupancy do you predict for North Court?"
     )
     assert with_session_building("1x1 B", stem) == "1x1 B"
 
@@ -343,6 +354,6 @@ def test_prediction_question_uses_the_file_building_name(monkeypatch):
     }
     try:
         deal_call("ask_prediction_agent", {"question": "What occupancy do you predict?"}, [spec])
-        assert seen["question"] == "What occupancy do you predict for Bay View Gardens Apartments?"
+        assert seen["question"] == "What occupancy do you predict for North Court?"
     finally:
         turn_ctx.set_chat_session(None)
