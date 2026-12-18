@@ -1,9 +1,11 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 from gold_eval import (
     case_prompts,
     load_cases,
     place_hit,
+    resolve_xlsx,
     score_accuracy,
     score_plan,
     score_stats,
@@ -24,6 +26,17 @@ def _roll(**kwargs):
     )
     base.update(kwargs)
     return SimpleNamespace(**base)
+
+
+def test_packaged_roll_is_found_and_ingests():
+    from cre_rentroll.ingest import ingest_bytes
+
+    path = resolve_xlsx()
+    assert path.name == "lacordoba.csv"
+    assert path == Path(__file__).resolve().parent / "lacordoba.csv"
+    roll = ingest_bytes(path.name, path.read_bytes())
+    assert roll.unit_count == 3
+    assert roll.avg_sqft == 750.0
 
 
 def test_gold_file_has_planless_and_with_plan():

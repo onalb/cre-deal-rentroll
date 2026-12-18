@@ -10,7 +10,7 @@ from typing import Any, Iterator
 
 from gold_eval.score import score_accuracy, score_plan, score_tool_calls, slim_work_trace, work_tools
 
-DISPLAY_NAME = "La Cordoba Rent Roll 04-20-21 (2) 164.xlsx"
+DISPLAY_NAME = "lacordoba.csv"
 MAX_RUNS = 5
 
 _PKG = Path(__file__).resolve().parent
@@ -33,7 +33,9 @@ def xlsx_candidates() -> list[Path]:
         found.append(Path(env))
     found.append(Path("/app/gold_eval/gold/lacordoba.xlsx"))
     found.append(_REPO / "gold_eval" / "gold" / "lacordoba.xlsx")
-    found.append(Path.home() / "Desktop" / "ML Interview" / DISPLAY_NAME)
+    found.append(_PKG / "lacordoba.csv")
+    found.append(Path("/app/gold_eval/lacordoba.csv"))
+    found.append(Path.home() / "Desktop" / "ML Interview" / "La Cordoba Rent Roll 04-20-21 (2) 164.xlsx")
     return found
 
 
@@ -181,6 +183,7 @@ def iter_gold(username: str, runs: int) -> Iterator[dict[str, Any]]:
     cases = load_cases()
     path = resolve_xlsx()
     raw = path.read_bytes()
+    display = path.name
     user = eval_username(username)
     order = [str(case["id"]) for case in cases]
     rows_by_case: dict[str, list[dict[str, Any]]] = {case_id: [] for case_id in order}
@@ -188,24 +191,24 @@ def iter_gold(username: str, runs: int) -> Iterator[dict[str, Any]]:
     yield {
         "event": "status",
         "phase": "upload",
-        "file": DISPLAY_NAME,
-        "message": f"Uploading {DISPLAY_NAME}",
+        "file": display,
+        "message": f"Uploading {display}",
     }
     from cre_rentroll.chat_memory import load as load_chat
     from cre_rentroll.chat_memory import save as save_chat
 
     chat_id = f"gold-{user}"
     save_chat(chat_id, [], username=user)
-    ingested = harness.ingest_attachment(user, DISPLAY_NAME, raw, session_id=chat_id)
+    ingested = harness.ingest_attachment(user, display, raw, session_id=chat_id)
     roll = vault.load_roll(user)
     base = load_chat(chat_id, username=user)
     info = ingested.ingest or {}
     yield {
         "event": "status",
         "phase": "uploaded",
-        "file": DISPLAY_NAME,
+        "file": display,
         "message": (
-            f"Uploaded {info.get('property_name') or DISPLAY_NAME}, "
+            f"Uploaded {info.get('property_name') or display}, "
             f"{info.get('unit_count')} units"
         ),
         "ingest": info,
@@ -275,7 +278,7 @@ def iter_gold(username: str, runs: int) -> Iterator[dict[str, Any]]:
     yield {
         "event": "done",
         "phase": "done",
-        "file": DISPLAY_NAME,
+        "file": display,
         "message": "Finished",
         "summary": summarize(order, rows_by_case),
     }

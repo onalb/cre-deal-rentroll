@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { runBrief } from "./runBrief.js";
 
-const FILE_NAME = "La Cordoba Rent Roll 04-20-21 (2) 164.xlsx";
+const FILE_NAME = "lacordoba.csv";
 
 function meanStd(stats) {
   if (!stats || stats.n === 0 || stats.mean == null) return "—";
